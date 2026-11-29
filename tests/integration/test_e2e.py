@@ -97,3 +97,19 @@ async def test_server_starts_and_lists_resources(mcp_server_params: StdioServerP
                 assert hasattr(result, "completion")
                 assert hasattr(result.completion, "values")
                 assert isinstance(result.completion.values, list)
+
+
+async def test_default_stdio_catalog_is_the_curated_overview():
+    import json
+    import sys
+    from pathlib import Path
+
+    expected = json.loads((Path(__file__).parents[1] / "fixtures/tool_profiles.json").read_text())["overview"]
+    parameters = StdioServerParameters(command=sys.executable, args=["-m", "openmarkets", "--transport", "stdio"])
+    async with stdio_client(parameters) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await session.list_tools()
+            assert {tool.name for tool in tools.tools} == set(expected)
+            excluded = await session.call_tool("get_info", {"ticker": "AAPL"})
+            assert excluded.is_error

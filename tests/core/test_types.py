@@ -2,17 +2,21 @@
 
 import asyncio
 
+from openmarkets.core.config import Settings
 from openmarkets.core.mcpserver import create_mcp
 from openmarkets.core.types import INTERVALS, PERIODS
 
 
 def _tool_schemas() -> dict:
-    mcp = create_mcp()
+    mcp = create_mcp(Settings(profile="full"))
 
     async def collect():
         return {tool.name: tool.input_schema or {} for tool in await mcp.list_tools()}
 
-    return asyncio.run(collect())
+    try:
+        return asyncio.run(collect())
+    finally:
+        mcp.close()
 
 
 def test_period_and_interval_are_exposed_as_enums():

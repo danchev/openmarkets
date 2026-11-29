@@ -84,6 +84,3 @@ class ScreenerService(ServiceAdapter):
             ValueError: If query is unknown, or count/offset is out of range.
         """
         return self.repository.screen(query, count=count, offset=offset)
-
-
-screener_service = ScreenerService()

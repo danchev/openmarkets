@@ -92,6 +92,3 @@ class ForexService(ServiceAdapter):
             Current DXY index quote.
         """
         return self.repository.get_dollar_index_dxy()
-
-
-forex_service = ForexService()

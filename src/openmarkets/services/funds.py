@@ -159,6 +159,3 @@ class FundsService(ServiceAdapter):
             FundAssetClassHolding | None: Asset class holdings data or None if unavailable.
         """
         return self.repository.get_fund_asset_class_holdings(ticker)
-
-
-funds_service = FundsService()

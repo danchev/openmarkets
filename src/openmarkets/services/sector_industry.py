@@ -267,6 +267,3 @@ class SectorIndustryService(ServiceAdapter):
             list[IndustryTopPerformingCompaniesEntry]: A list of top growth companies in the industry.
         """
         return self.repository.get_industry_top_performing_companies(industry, region=region)
-
-
-sector_industry_service = SectorIndustryService()

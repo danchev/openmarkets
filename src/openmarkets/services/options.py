@@ -161,6 +161,3 @@ class OptionsService(ServiceAdapter):
             dict: Options skew analysis data.
         """
         return self.repository.get_options_skew(ticker, expiration_date)
-
-
-options_service = OptionsService()

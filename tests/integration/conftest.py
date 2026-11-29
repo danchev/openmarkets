@@ -15,9 +15,9 @@ def uv_index() -> str:
 
 @pytest.fixture
 def mcp_server_params(uv_index: str) -> StdioServerParameters:
-    """Create StdioServerParameters for MCP server startup."""
+    """Run complete-surface protocol and live checks with explicit full access."""
     return StdioServerParameters(
         command=sys.executable,
-        args=["-m", "openmarkets", "--transport", "stdio"],
+        args=["-m", "openmarkets", "--transport", "stdio", "--profile", "full"],
         env={"UV_INDEX": uv_index},
     )

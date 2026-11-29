@@ -109,6 +109,3 @@ class MarketsService(ServiceAdapter):
             self.wsj_repository if self.resolve_source("get_volatility_vix", source) == "wsj" else self.repository
         )
         return repository.get_volatility_vix()
-
-
-markets_service = MarketsService()

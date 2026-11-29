@@ -105,6 +105,3 @@ class CryptoService(ServiceAdapter):
             CryptoSentiment: Sentiment proxy and supporting per-asset data.
         """
         return self.repository.get_crypto_fear_greed_proxy(tickers)
-
-
-crypto_service = CryptoService()

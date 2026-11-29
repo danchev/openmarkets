@@ -11,7 +11,7 @@ serialization -> back across the wire to the client.
 
 Requires network access, so this is marked live like tests/live and
 excluded from the default run. Run with:
-    uv run pytest -m live -o addopts=""
+    uv run --frozen pytest -m live -o addopts=""
 
 which runs every live test in the suite, including those under tests/live.
 """
@@ -93,6 +93,7 @@ async def test_call_tool_for_a_previously_broken_case_end_to_end(mcp_server_para
 
             assert result.is_error is False
             assert isinstance(result.structured_content, dict)
+            assert result.structured_content["result"], "A successful empty response does not validate sector lookup"
 
 
 async def test_call_options_tools_with_a_real_wire_serialized_date(mcp_server_params: StdioServerParameters):
