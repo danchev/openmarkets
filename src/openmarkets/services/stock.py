@@ -8,12 +8,15 @@ layer and repository layer.
 
 from curl_cffi.requests import Session
 
-from openmarkets.core.cache import cached
-from openmarkets.core.http import get_session
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.core.types import Interval, Period, Ticker, ValuationFrequency
-from openmarkets.repositories.stock import StockRepository, WSJStockRepository, YFinanceStockRepository
+from openmarkets.repositories.history import PriceHistoryRepository
+from openmarkets.repositories.stock import StockRepository, YFinanceStockRepository
+from openmarkets.schemas.history import PriceHistory, PriceSource
 from openmarkets.schemas.stock import (
     CorporateActions,
+    CuratedStockInfo,
     DividendSummary,
     ExtendedFinancialSummary,
     FinancialSummary,
@@ -23,18 +26,15 @@ from openmarkets.schemas.stock import (
     RiskMetrics,
     StockDividends,
     StockFastInfo,
-    StockHistory,
     StockInfo,
-    StockInfo_v2,
     StockSplit,
     ValuationMeasuresEntry,
-    WSJBollingerBandsSeries,
-    WSJStockHistory,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class StockService(ToolRegistrationMixin):
+class StockService(ServiceAdapter):
     """
     Service layer for stock-related business logic.
     Provides methods to retrieve stock info, history, dividends, financial summaries, risk metrics, technical indicators, splits, corporate actions, and news for a given ticker.
@@ -43,31 +43,43 @@ class StockService(ToolRegistrationMixin):
     def __init__(
         self,
         repository: StockRepository | None = None,
-        wsj_repository: WSJStockRepository | None = None,
         session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
+        history_repository: PriceHistoryRepository | None = None,
     ):
         """Initialize the StockService.
 
         Args:
             repository: Repository instance for YFinance data access. Defaults to YFinanceStockRepository.
-            wsj_repository: Repository instance for WSJ timeseries access. Defaults to WSJStockRepository.
+            history_repository: Shared Yahoo/WSJ history router.
             session: HTTP session for requests. Defaults to chrome-impersonating Session.
         """
-        self.repository = repository or YFinanceStockRepository()
-        self.wsj_repository = wsj_repository or WSJStockRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else YFinanceStockRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
+        self._history_repository = validate_provider_resources(
+            history_repository
+            if history_repository is not None
+            else PriceHistoryRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests.
+    def repository(self) -> StockRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
-        Falls back to the process-wide shared session so that no session is
-        created at import time.
-        """
-        return self._session if self._session is not None else get_session()
+    @property
+    def history_repository(self) -> PriceHistoryRepository:
+        return self._history_repository
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_fast_info(self, ticker: Ticker) -> StockFastInfo:
         """
         Retrieve fast info for a specific stock ticker.
@@ -78,10 +90,10 @@ class StockService(ToolRegistrationMixin):
         Returns:
             StockFastInfo: Fast info data for the given ticker.
         """
-        return self.repository.get_fast_info(ticker, session=self.session)
+        return self.repository.get_fast_info(ticker)
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_info(self, ticker: Ticker, fields: list[str] | None = None) -> StockInfo | dict:
         """
         Retrieve detailed info for a specific stock ticker.
@@ -94,15 +106,15 @@ class StockService(ToolRegistrationMixin):
         Returns:
             StockInfo | dict: Detailed info data or pruned dictionary of requested fields.
         """
-        info_model = self.repository.get_info(ticker, session=self.session)
+        info_model = self.repository.get_info(ticker)
         if fields:
             data = info_model.model_dump()
             return {k: data[k] for k in fields if k in data}
         return info_model
 
     @tool
-    @cached(ttl=300.0)
-    def get_curated_info(self, ticker: Ticker) -> StockInfo_v2:
+    @service_cached(ttl=300.0)
+    def get_curated_info(self, ticker: Ticker) -> CuratedStockInfo:
         """
         Retrieve curated stock fundamental overview (33 essential metrics).
 
@@ -112,24 +124,36 @@ class StockService(ToolRegistrationMixin):
             ticker (str): The symbol of the stock.
 
         Returns:
-            StockInfo_v2: Curated stock information.
+            CuratedStockInfo: Curated stock information.
         """
-        return self.repository.get_curated_info(ticker, session=self.session)
+        return self.repository.get_curated_info(ticker)
 
     @tool
-    def get_history(self, ticker: Ticker, period: Period = "1y", interval: Interval = "1d") -> list[StockHistory]:
-        """
-        Retrieve historical price data for a stock.
+    @service_cached(ttl=300.0)
+    def get_history(
+        self,
+        ticker: Ticker,
+        period: Period = "1y",
+        interval: Interval = "1d",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> PriceHistory:
+        """Retrieve daily or intraday OHLCV with explicit source and adjustment metadata.
 
-        Args:
-            ticker (str): The symbol of the stock.
-            period (str, optional): Valid periods: 1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max. Defaults to '1y'.
-            interval (str, optional): Valid intervals: 1m, 2m, 5m, 15m, 30m, 60m, 90m, 1h, 1d, 5d, 1wk, 1mo, 3mo. Defaults to '1d'.
-
-        Returns:
-            list[StockHistory]: List of historical data points.
+        Prefer Yahoo when enabled. Set extended_hours for pre/post-market bars.
+        adjusted requests split-and-dividend-adjusted Yahoo prices; WSJ rejects
+        that option. Provider-native prices need not agree across sources.
         """
-        return self.repository.get_history(ticker, period, interval, session=self.session)
+        return self.history_repository.get_history(
+            ticker,
+            period,
+            interval,
+            source=self.resolve_source("get_history", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
+        )
 
     @tool
     def get_dividends(self, ticker: Ticker) -> list[StockDividends]:
@@ -142,7 +166,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             list[StockDividends]: List of dividend records.
         """
-        return self.repository.get_dividends(ticker, session=self.session)
+        return self.repository.get_dividends(ticker)
 
     @tool
     def get_financial_summary(self, ticker: Ticker) -> FinancialSummary:
@@ -159,7 +183,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             FinancialSummary: Profitability, liquidity and cash-flow metrics.
         """
-        return self.repository.get_financial_summary(ticker, session=self.session)
+        return self.repository.get_financial_summary(ticker)
 
     @tool
     def get_risk_metrics(self, ticker: Ticker) -> RiskMetrics:
@@ -172,7 +196,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             dict: Risk metrics data.
         """
-        return self.repository.get_risk_metrics(ticker, session=self.session)
+        return self.repository.get_risk_metrics(ticker)
 
     @tool
     def get_dividend_summary(self, ticker: Ticker) -> DividendSummary:
@@ -185,7 +209,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             dict: Dividend summary data.
         """
-        return self.repository.get_dividend_summary(ticker, session=self.session)
+        return self.repository.get_dividend_summary(ticker)
 
     @tool
     def get_price_target(self, ticker: Ticker) -> PriceTarget:
@@ -198,7 +222,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             dict: Price target data.
         """
-        return self.repository.get_price_target(ticker, session=self.session)
+        return self.repository.get_price_target(ticker)
 
     @tool
     def get_extended_financial_summary(self, ticker: Ticker) -> ExtendedFinancialSummary:
@@ -214,7 +238,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             ExtendedFinancialSummary: Financial summary with valuation metrics.
         """
-        return self.repository.get_extended_financial_summary(ticker, session=self.session)
+        return self.repository.get_extended_financial_summary(ticker)
 
     @tool
     def get_quick_technical_indicators(self, ticker: Ticker) -> QuickTechnicalIndicators:
@@ -227,7 +251,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             dict: Technical indicators data.
         """
-        return self.repository.get_quick_technical_indicators(ticker, session=self.session)
+        return self.repository.get_quick_technical_indicators(ticker)
 
     @tool
     def get_splits(self, ticker: Ticker) -> list[StockSplit]:
@@ -240,7 +264,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             list[StockSplit]: List of stock split records.
         """
-        return self.repository.get_splits(ticker, session=self.session)
+        return self.repository.get_splits(ticker)
 
     @tool
     def get_corporate_actions(self, ticker: Ticker) -> list[CorporateActions]:
@@ -253,7 +277,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             list[CorporateActions]: List of corporate action records.
         """
-        return self.repository.get_corporate_actions(ticker, session=self.session)
+        return self.repository.get_corporate_actions(ticker)
 
     @tool
     def get_news(self, ticker: Ticker) -> list[NewsItem]:
@@ -266,7 +290,7 @@ class StockService(ToolRegistrationMixin):
         Returns:
             list[NewsItem]: List of news items.
         """
-        return self.repository.get_news(ticker, session=self.session)
+        return self.repository.get_news(ticker)
 
     @tool
     def get_valuation_history(
@@ -293,90 +317,7 @@ class StockService(ToolRegistrationMixin):
                 Empty for instruments valuation measures do not apply to (e.g.
                 cryptocurrencies).
         """
-        return self.repository.get_valuation_history(ticker, freq, periods, session=self.session)
-
-    @tool
-    @cached(ttl=300.0)
-    def get_wsj_stock_history(
-        self,
-        ticker: Ticker,
-        timeframe: str = "P1Y",
-        step: str = "P1D",
-    ) -> WSJStockHistory:
-        """Retrieve historical price bars (OHLCV) for a stock directly from WSJ Michelangelo.
-
-        Args:
-            ticker: Stock symbol (e.g. 'TSLA', 'AAPL', 'NVDA', 'MSFT').
-            timeframe: Timespan duration: 'D7' (7 days), '1mo', 'P3M', 'P1Y', '5y', 'all'.
-            step: Bar frequency: 'P1D' (daily), 'PT1M' (1-minute intraday), 'PT5M' (5-minute).
-
-        Returns:
-            WSJStockHistory with ordered historical OHLCV price bars.
-        """
-        return self.wsj_repository.get_stock_history(
-            ticker=ticker,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
-        )
-
-    @tool
-    @cached(ttl=300.0)
-    def get_wsj_intraday_bars(
-        self,
-        ticker: Ticker,
-        timeframe: str = "D1",
-        step: str = "PT1M",
-    ) -> WSJStockHistory:
-        """Retrieve high-resolution intraday continuous tick bars (including pre-market and after-hours) from WSJ.
-
-        Args:
-            ticker: Stock symbol (e.g. 'TSLA', 'AAPL').
-            timeframe: Intraday duration: 'D1' (today), 'D5' (past 5 days), 'D7' (past 7 days).
-            step: Bar frequency: 'PT1M' (1-minute bars), 'PT5M' (5-minute bars), 'PT15M' (15-minute bars).
-
-        Returns:
-            WSJStockHistory containing continuous 1-minute intraday bars with volume.
-        """
-        return self.wsj_repository.get_stock_history(
-            ticker=ticker,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
-        )
-
-    @tool
-    @cached(ttl=300.0)
-    def get_wsj_bollinger_bands(
-        self,
-        ticker: Ticker,
-        window: int = 20,
-        multiplier: float = 2.0,
-        timeframe: str = "P1M",
-        step: str = "P1D",
-    ) -> WSJBollingerBandsSeries:
-        """Retrieve server-side computed Bollinger Bands (upper, middle, lower, bandwidth) from WSJ Michelangelo.
-
-        Calculated natively on the WSJ charting servers, minimizing client compute overhead.
-
-        Args:
-            ticker: Stock symbol (e.g. 'TSLA', 'NVDA').
-            window: Moving average calculation window (default 20).
-            multiplier: Standard deviation multiplier (default 2.0).
-            timeframe: Timespan duration (e.g. 'P1M', 'P3M', 'P1Y').
-            step: Bar step frequency (e.g. 'P1D', 'PT1M').
-
-        Returns:
-            WSJBollingerBandsSeries containing timestamped price, lower band, middle band, upper band, and bandwidth %.
-        """
-        return self.wsj_repository.get_bollinger_bands(
-            ticker=ticker,
-            window=window,
-            multiplier=multiplier,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
-        )
+        return self.repository.get_valuation_history(ticker, freq, periods)
 
 
 stock_service = StockService()

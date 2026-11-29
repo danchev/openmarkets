@@ -4,7 +4,6 @@ def test_stock_service_delegates_to_repository(stock_service, stock_repository_s
     assert stock_service.get_fast_info(ticker) == {"symbol": ticker}
     assert stock_service.get_info(ticker) == {"symbol": ticker}
     assert stock_service.get_curated_info(ticker) == {"symbol": ticker}
-    assert stock_service.get_history(ticker) == []
     assert stock_service.get_dividends(ticker) == []
     assert stock_service.get_financial_summary(ticker) == {}
     assert stock_service.get_risk_metrics(ticker) == {}
@@ -18,21 +17,20 @@ def test_stock_service_delegates_to_repository(stock_service, stock_repository_s
     assert stock_service.get_valuation_history(ticker) == []
 
     assert stock_repository_spy.calls == [
-        ("get_fast_info", ticker, stock_service.session),
-        ("get_info", ticker, stock_service.session),
-        ("get_curated_info", ticker, stock_service.session),
-        ("get_history", ticker, "1y", "1d", stock_service.session),
-        ("get_dividends", ticker, stock_service.session),
-        ("get_financial_summary", ticker, stock_service.session),
-        ("get_risk_metrics", ticker, stock_service.session),
-        ("get_dividend_summary", ticker, stock_service.session),
-        ("get_price_target", ticker, stock_service.session),
-        ("get_extended_financial_summary", ticker, stock_service.session),
-        ("get_quick_technical_indicators", ticker, stock_service.session),
-        ("get_splits", ticker, stock_service.session),
-        ("get_corporate_actions", ticker, stock_service.session),
-        ("get_news", ticker, stock_service.session),
-        ("get_valuation_history", ticker, "quarterly", 5, stock_service.session),
+        ("get_fast_info", ticker),
+        ("get_info", ticker),
+        ("get_curated_info", ticker),
+        ("get_dividends", ticker),
+        ("get_financial_summary", ticker),
+        ("get_risk_metrics", ticker),
+        ("get_dividend_summary", ticker),
+        ("get_price_target", ticker),
+        ("get_extended_financial_summary", ticker),
+        ("get_quick_technical_indicators", ticker),
+        ("get_splits", ticker),
+        ("get_corporate_actions", ticker),
+        ("get_news", ticker),
+        ("get_valuation_history", ticker, "quarterly", 5),
     ]
 
 
@@ -55,40 +53,15 @@ def test_get_info_with_fields_filtering(monkeypatch):
     assert filtered == {"symbol": "AAPL", "currency": "USD"}
 
 
-def test_stock_service_wsj_delegation():
+def test_stock_history_routes_options_to_the_shared_repository():
     from unittest.mock import Mock
 
-    from openmarkets.schemas.stock import WSJBollingerBandsSeries, WSJStockHistory
     from openmarkets.services.stock import StockService
 
-    wsj_repo_mock = Mock()
-    mock_history = WSJStockHistory(symbol="TSLA", name="Tesla Inc.", data_points=[])
-    mock_bb = WSJBollingerBandsSeries(symbol="TSLA", window=20, multiplier=2.0, data_points=[])
-
-    wsj_repo_mock.get_stock_history.return_value = mock_history
-    wsj_repo_mock.get_bollinger_bands.return_value = mock_bb
-
-    service = StockService(wsj_repository=wsj_repo_mock)
-
-    hist = service.get_wsj_stock_history("TSLA", timeframe="1mo", step="P1D")
-    assert hist == mock_history
-    wsj_repo_mock.get_stock_history.assert_called_with(
-        ticker="TSLA",
-        timeframe="1mo",
-        step="P1D",
-        session=service.session,
+    router = Mock()
+    service = StockService(history_repository=router)
+    assert (
+        service.get_history("TSLA", period="5d", interval="5m", source="wsj", extended_hours=True)
+        is router.get_history.return_value
     )
-
-    intra = service.get_wsj_intraday_bars("TSLA", timeframe="D1", step="PT1M")
-    assert intra == mock_history
-
-    bb = service.get_wsj_bollinger_bands("TSLA", window=20, multiplier=2.0)
-    assert bb == mock_bb
-    wsj_repo_mock.get_bollinger_bands.assert_called_with(
-        ticker="TSLA",
-        window=20,
-        multiplier=2.0,
-        timeframe="P1M",
-        step="P1D",
-        session=service.session,
-    )
+    router.get_history.assert_called_once_with("TSLA", "5d", "5m", source="wsj", extended_hours=True, adjusted=False)

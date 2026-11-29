@@ -10,27 +10,27 @@ from typing import Annotated
 from curl_cffi.requests import Session
 from pydantic import Field
 
-from openmarkets.core.cache import cached
-from openmarkets.core.http import get_session
-from openmarkets.core.types import Period, Ticker
-from openmarkets.repositories.technical_analysis import (
-    WSJTechnicalAnalysisRepository,
-    YFinanceTechnicalAnalysisRepository,
-)
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
+from openmarkets.core.types import AnnualizationFactor, Interval, Period, Ticker
+from openmarkets.repositories.indicators import TechnicalIndicatorRepository
+from openmarkets.schemas.history import PriceSource
 from openmarkets.schemas.technical_analysis import (
+    BollingerSeries,
+    IndicatorSeries,
+    MACDSeries,
     SupportResistanceLevelsDict,
     TechnicalIndicatorsDict,
     VolatilityMetricsDict,
-    WSJIndicatorSeries,
-    WSJMACDSeries,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 PositiveWindow = Annotated[int, Field(ge=1, le=1000)]
 RSIWindow = Annotated[int, Field(ge=2, le=1000)]
 
 
-class TechnicalAnalysisService(ToolRegistrationMixin):
+class TechnicalAnalysisService(ServiceAdapter):
     """
     Service layer for technical analysis business logic.
     Provides methods to retrieve technical indicators, volatility metrics, and support/resistance levels for a given ticker.
@@ -38,46 +38,68 @@ class TechnicalAnalysisService(ToolRegistrationMixin):
 
     def __init__(
         self,
-        repository: YFinanceTechnicalAnalysisRepository | None = None,
-        wsj_repository: WSJTechnicalAnalysisRepository | None = None,
+        repository: TechnicalIndicatorRepository | None = None,
         session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
     ):
         """Initialize the TechnicalAnalysisService.
 
         Args:
-            repository: Repository instance for YFinance data access.
-            wsj_repository: Repository instance for WSJ Michelangelo server-side indicators.
+            repository: Shared local calculations over routed history.
             session: HTTP session for requests.
         """
-        self.repository = repository or YFinanceTechnicalAnalysisRepository()
-        self.wsj_repository = wsj_repository or WSJTechnicalAnalysisRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else TechnicalIndicatorRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests.
-
-        Falls back to the process-wide shared session so that no session is
-        created at import time.
-        """
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> TechnicalIndicatorRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    def get_technical_indicators(self, ticker: Ticker, period: Period = "1y") -> TechnicalIndicatorsDict:
+    def get_technical_indicators(
+        self,
+        ticker: Ticker,
+        period: Period = "1y",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> TechnicalIndicatorsDict:
         """
         Retrieve technical indicators for a given ticker and period.
 
         Args:
             ticker (str): The symbol of the security.
-            period (str, optional): Time period for indicators (e.g., '6mo'). Defaults to '6mo'.
+            period (str, optional): Time period for indicators (e.g., '6mo'). Defaults to '1y'.
 
         Returns:
             TechnicalIndicatorsDict: Technical indicators data.
         """
-        return self.repository.get_technical_indicators(ticker, period, session=self.session)
+        return self.repository.get_technical_indicators(
+            ticker,
+            period,
+            source=self.resolve_source("get_technical_indicators", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
+        )
 
     @tool
-    def get_volatility_metrics(self, ticker: Ticker, period: Period = "1y") -> VolatilityMetricsDict:
+    def get_volatility_metrics(
+        self,
+        ticker: Ticker,
+        period: Period = "1y",
+        annualization_factor: AnnualizationFactor = 252.0,
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> VolatilityMetricsDict:
         """
         Retrieve volatility metrics for a given ticker and period.
 
@@ -88,10 +110,25 @@ class TechnicalAnalysisService(ToolRegistrationMixin):
         Returns:
             VolatilityMetricsDict: Volatility metrics data.
         """
-        return self.repository.get_volatility_metrics(ticker, period, session=self.session)
+        return self.repository.get_volatility_metrics(
+            ticker,
+            period,
+            annualization_factor=annualization_factor,
+            source=self.resolve_source("get_volatility_metrics", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
+        )
 
     @tool
-    def get_support_resistance_levels(self, ticker: Ticker, period: Period = "6mo") -> SupportResistanceLevelsDict:
+    def get_support_resistance_levels(
+        self,
+        ticker: Ticker,
+        period: Period = "6mo",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> SupportResistanceLevelsDict:
         """
         Retrieve support and resistance levels for a given ticker and period.
 
@@ -102,128 +139,161 @@ class TechnicalAnalysisService(ToolRegistrationMixin):
         Returns:
             SupportResistanceLevelsDict: Support and resistance levels data.
         """
-        return self.repository.get_support_resistance_levels(ticker, period, session=self.session)
+        return self.repository.get_support_resistance_levels(
+            ticker,
+            period,
+            source=self.resolve_source("get_support_resistance_levels", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
+        )
 
     @tool
-    @cached(ttl=300.0)
-    def get_wsj_sma(
+    @service_cached(ttl=300.0)
+    def get_sma(
         self,
         ticker: Ticker,
         window: PositiveWindow = 50,
-        timeframe: str = "P1Y",
-        step: str = "P1D",
-    ) -> WSJIndicatorSeries:
-        """Retrieve server-side computed Simple Moving Average (SMA) from WSJ Michelangelo.
+        period: Period = "1y",
+        interval: Interval = "1d",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> IndicatorSeries:
+        """Calculate a simple moving-average series from observed closes.
 
-        Calculated directly on WSJ charting servers, providing ultra-low-latency moving averages.
-
-        Args:
-            ticker: Symbol (e.g. 'AAPL', 'TSLA', 'SPX').
-            window: Moving average calculation window period (default 50).
-            timeframe: Timespan duration (e.g. 'P1M', 'P3M', 'P1Y', '5y').
-            step: Bar step frequency (e.g. 'P1D', 'PT1M').
-
-        Returns:
-            WSJIndicatorSeries with timestamped price and computed SMA values.
+        Compute locally with the same conventions for Yahoo and WSJ inputs.
+        Results identify source, adjustment policy, and warm-up handling.
         """
-        return self.wsj_repository.get_sma(
-            ticker=ticker,
-            window=window,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
+        return self.repository.get_line(
+            ticker,
+            "sma",
+            window,
+            period,
+            interval,
+            source=self.resolve_source("get_sma", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
         )
 
     @tool
-    @cached(ttl=300.0)
-    def get_wsj_ema(
+    @service_cached(ttl=300.0)
+    def get_ema(
         self,
         ticker: Ticker,
         window: PositiveWindow = 20,
-        timeframe: str = "P1Y",
-        step: str = "P1D",
-    ) -> WSJIndicatorSeries:
-        """Retrieve server-side computed Exponential Moving Average (EMA) from WSJ Michelangelo.
+        period: Period = "1y",
+        interval: Interval = "1d",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> IndicatorSeries:
+        """Calculate an exponential moving-average series using an SMA seed.
 
-        Args:
-            ticker: Symbol (e.g. 'NVDA', 'MSFT').
-            window: Moving average calculation window period (default 20).
-            timeframe: Timespan duration (e.g. 'P1M', 'P3M', 'P1Y').
-            step: Bar step frequency (e.g. 'P1D', 'PT1M').
-
-        Returns:
-            WSJIndicatorSeries with timestamped price and computed EMA values.
+        Compute locally with the same conventions for Yahoo and WSJ inputs.
+        Results identify source, adjustment policy, and warm-up handling.
         """
-        return self.wsj_repository.get_ema(
-            ticker=ticker,
-            window=window,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
+        return self.repository.get_line(
+            ticker,
+            "ema",
+            window,
+            period,
+            interval,
+            source=self.resolve_source("get_ema", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
         )
 
     @tool
-    @cached(ttl=300.0)
-    def get_wsj_rsi(
+    @service_cached(ttl=300.0)
+    def get_rsi(
         self,
         ticker: Ticker,
         window: RSIWindow = 14,
-        timeframe: str = "P1Y",
-        step: str = "P1D",
-    ) -> WSJIndicatorSeries:
-        """Retrieve server-side computed Relative Strength Index (RSI) momentum indicator from WSJ.
+        period: Period = "1y",
+        interval: Interval = "1d",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> IndicatorSeries:
+        """Calculate Wilder RSI; a flat window has RSI 50.
 
-        Args:
-            ticker: Symbol (e.g. 'TSLA', 'AAPL').
-            window: RSI calculation period (default 14).
-            timeframe: Timespan duration (e.g. 'P1M', 'P3M', 'P1Y').
-            step: Bar step frequency (e.g. 'P1D', 'PT1M').
-
-        Returns:
-            WSJIndicatorSeries with timestamped price and RSI values (0-100).
+        Compute locally with the same conventions for Yahoo and WSJ inputs.
+        Results identify source, adjustment policy, and warm-up handling.
         """
-        return self.wsj_repository.get_rsi(
-            ticker=ticker,
-            window=window,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
+        return self.repository.get_line(
+            ticker,
+            "rsi",
+            window,
+            period,
+            interval,
+            source=self.resolve_source("get_rsi", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
         )
 
     @tool
-    @cached(ttl=300.0)
-    def get_wsj_macd(
+    @service_cached(ttl=300.0)
+    def get_macd(
         self,
         ticker: Ticker,
         fast_window: PositiveWindow = 12,
         slow_window: PositiveWindow = 26,
         signal_window: PositiveWindow = 9,
-        timeframe: str = "P1Y",
-        step: str = "P1D",
-    ) -> WSJMACDSeries:
-        """Retrieve server-side computed Moving Average Convergence Divergence (MACD) from WSJ.
+        period: Period = "1y",
+        interval: Interval = "1d",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> MACDSeries:
+        """Calculate MACD, signal and histogram with locally computed SMA-seeded EMAs.
 
-        Calculates MACD line, signal line, and MACD histogram natively on WSJ charting servers.
-
-        Args:
-            ticker: Symbol (e.g. 'TSLA', 'AAPL').
-            fast_window: Fast EMA period (default 12).
-            slow_window: Slow EMA period (default 26).
-            signal_window: Signal line EMA period (default 9).
-            timeframe: Timespan duration (e.g. 'P1M', 'P3M', 'P1Y').
-            step: Bar step frequency (e.g. 'P1D', 'PT1M').
-
-        Returns:
-            WSJMACDSeries containing timestamped price, MACD line, signal line, and histogram.
+        Both price sources use identical calculations; results identify the
+        source and adjustment policy. Warm-up observations are omitted.
         """
-        return self.wsj_repository.get_macd(
-            ticker=ticker,
-            fast_window=fast_window,
-            slow_window=slow_window,
-            signal_window=signal_window,
-            timeframe=timeframe,
-            step=step,
-            session=self.session,
+        return self.repository.get_macd(
+            ticker,
+            fast_window,
+            slow_window,
+            signal_window,
+            period,
+            interval,
+            source=self.resolve_source("get_macd", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
+        )
+
+    @tool
+    @service_cached(ttl=300.0)
+    def get_bollinger_bands(
+        self,
+        ticker: Ticker,
+        window: PositiveWindow = 20,
+        multiplier: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 2.0,
+        period: Period = "1y",
+        interval: Interval = "1d",
+        *,
+        source: PriceSource | None = None,
+        extended_hours: bool = False,
+        adjusted: bool = False,
+    ) -> BollingerSeries:
+        """Calculate Bollinger Bands using a simple mean and population standard deviation.
+
+        Both price sources use identical calculations; results identify the
+        source and adjustment policy. Warm-up observations are omitted.
+        """
+        return self.repository.get_bollinger_bands(
+            ticker,
+            window,
+            multiplier,
+            period,
+            interval,
+            source=self.resolve_source("get_bollinger_bands", source),
+            extended_hours=extended_hours,
+            adjusted=adjusted,
         )
 
 

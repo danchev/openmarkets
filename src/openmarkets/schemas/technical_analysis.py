@@ -1,9 +1,20 @@
+from datetime import datetime
 from typing import Annotated, TypedDict
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
+
+from openmarkets.schemas.history import PriceAdjustment, PriceSeriesMetadata, PriceSource
 
 
-class SupportResistanceLevelsDict(TypedDict):
+class PriceSummaryMetadata(TypedDict):
+    source: PriceSource
+    adjustment: PriceAdjustment
+    period: str
+    interval: str
+    extended_hours: bool
+
+
+class SupportResistanceLevelsDict(PriceSummaryMetadata):
     current_price: Annotated[float, "Current market price of the security"]
     resistance_levels: Annotated[list[float], "List of identified resistance price levels"]
     support_levels: Annotated[list[float], "List of identified support price levels"]
@@ -11,9 +22,10 @@ class SupportResistanceLevelsDict(TypedDict):
     nearest_support: Annotated[float | None, "Closest support level below current price"]
 
 
-class VolatilityMetricsDict(TypedDict):
+class VolatilityMetricsDict(PriceSummaryMetadata):
+    annualization_factor: Annotated[float, "Return observations per year used for annualization"]
     daily_volatility: Annotated[float, "Daily volatility as standard deviation of returns"]
-    annualized_volatility: Annotated[float, "Annualized volatility (daily volatility * sqrt(252))"]
+    annualized_volatility: Annotated[float, "Annualized volatility (daily volatility * sqrt(annualization_factor))"]
     max_daily_gain_percent: Annotated[float, "Maximum single-day percentage gain"]
     max_daily_loss_percent: Annotated[float, "Maximum single-day percentage loss"]
     positive_days: Annotated[int, "Number of days with positive returns"]
@@ -22,14 +34,14 @@ class VolatilityMetricsDict(TypedDict):
     positive_days_percentage: Annotated[float, "Percentage of days with positive returns"]
 
 
-class TechnicalIndicatorsDict(TypedDict):
+class TechnicalIndicatorsDict(PriceSummaryMetadata):
     current_price: Annotated[float, "Current market price of the security"]
     fifty_two_week_high: Annotated[float, "Highest price in the last 52 weeks"]
     fifty_two_week_low: Annotated[float, "Lowest price in the last 52 weeks"]
     price_position_in_52w_range_percent: Annotated[
         float | None, "Current price position within 52-week range as percentage"
     ]
-    average_volume: Annotated[float, "Average trading volume"]
+    average_volume: Annotated[float | None, "Average trading volume"]
     sma_20: Annotated[float | None, "20-day Simple Moving Average"]
     sma_50: Annotated[float | None, "50-day Simple Moving Average"]
     sma_200: Annotated[float | None, "200-day Simple Moving Average"]
@@ -38,48 +50,49 @@ class TechnicalIndicatorsDict(TypedDict):
     price_vs_sma_200: Annotated[float | None, "Percentage difference between current price and 200-day SMA"]
 
 
-class WSJIndicatorPoint(BaseModel):
-    """A single data point for a technical indicator."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    timestamp: int = Field(..., description="Epoch timestamp in milliseconds")
-    date: str = Field(..., description="Date string (UTC)")
-    price: float = Field(..., description="Underlying close/last price")
-    value: float = Field(..., description="Indicator value (e.g. SMA, EMA, RSI)")
+class IndicatorPoint(BaseModel):
+    date: datetime
+    price: float = Field(allow_inf_nan=False)
+    value: float = Field(allow_inf_nan=False)
 
 
-class WSJIndicatorSeries(BaseModel):
-    """Timeseries of server-side computed indicator from WSJ."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    symbol: str = Field(..., description="Ticker symbol")
-    indicator: str = Field(..., description="Indicator name (e.g. 'SMA', 'EMA', 'RSI')")
-    window: int = Field(..., description="Calculation window period (e.g. 50)")
-    data_points: list[WSJIndicatorPoint] = Field(default_factory=list, description="Ordered indicator data points")
+class IndicatorSeries(PriceSeriesMetadata):
+    indicator: str
+    window: int
+    calculation: str
+    observation_policy: str = "No resampling or filling; gaps restart warm-up; warm-up omitted"
+    data_points: list[IndicatorPoint]
 
 
-class WSJMACDPoint(BaseModel):
-    """A single MACD data point."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    timestamp: int = Field(..., description="Epoch timestamp in milliseconds")
-    date: str = Field(..., description="Date string (UTC)")
-    price: float = Field(..., description="Underlying close/last price")
-    macd: float = Field(..., description="MACD line (fast EMA - slow EMA)")
-    signal: float = Field(..., description="Signal line (EMA of MACD)")
-    histogram: float = Field(..., description="MACD histogram (MACD - signal)")
+class MACDPoint(BaseModel):
+    date: datetime
+    price: float = Field(allow_inf_nan=False)
+    macd: float = Field(allow_inf_nan=False)
+    signal: float = Field(allow_inf_nan=False)
+    histogram: float = Field(allow_inf_nan=False)
 
 
-class WSJMACDSeries(BaseModel):
-    """Timeseries of server-side computed MACD from WSJ."""
+class MACDSeries(PriceSeriesMetadata):
+    fast_window: int
+    slow_window: int
+    signal_window: int
+    calculation: str = "SMA-seeded EMAs; alpha=2/(window+1); signal EMA seeded from MACD observations"
+    observation_policy: str = "No resampling or filling; gaps restart warm-up; warm-up omitted"
+    data_points: list[MACDPoint]
 
-    model_config = ConfigDict(populate_by_name=True)
 
-    symbol: str = Field(..., description="Ticker symbol")
-    fast_window: int = Field(12, description="Fast EMA window (default 12)")
-    slow_window: int = Field(26, description="Slow EMA window (default 26)")
-    signal_window: int = Field(9, description="Signal EMA window (default 9)")
-    data_points: list[WSJMACDPoint] = Field(default_factory=list, description="Ordered MACD data points")
+class BollingerPoint(BaseModel):
+    date: datetime
+    price: float = Field(allow_inf_nan=False)
+    lower_band: float = Field(allow_inf_nan=False)
+    middle_band: float = Field(allow_inf_nan=False)
+    upper_band: float = Field(allow_inf_nan=False)
+    bandwidth_pct: float | None = Field(None, allow_inf_nan=False)
+
+
+class BollingerSeries(PriceSeriesMetadata):
+    window: int
+    multiplier: float
+    calculation: str = "SMA center; population standard deviation (ddof=0); bands=mean +/- multiplier*std"
+    observation_policy: str = "No resampling or filling; gaps restart warm-up; warm-up omitted"
+    data_points: list[BollingerPoint]

@@ -1,9 +1,9 @@
-from datetime import date, datetime
+from datetime import datetime
 from typing import Any
 
-import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from openmarkets.schemas.common import observation_datetime, optional_datetime
 from openmarkets.schemas.company import CompanyOfficer
 
 
@@ -354,28 +354,20 @@ class StockInfo(BaseModel):
     )
     @classmethod
     def _convert_to_datetime(cls, v):
-        """Convert Unix timestamp (int/str) to datetime, or pass through if already datetime/None."""
-        if v is None or isinstance(v, datetime):
-            return v
-        try:
-            ts = int(float(v))
-            return datetime.fromtimestamp(ts)
-        except Exception:
-            return None
+        """Preserve absence and validate ISO/UTC epoch dates."""
+        return optional_datetime(v)
 
 
 class StockDividends(BaseModel):
     """Dividend payment for a ticker."""
 
     date_: datetime = Field(..., description="Date of the dividend payment.", alias="Date")
-    dividend: float = Field(..., description="Dividend amount.", alias="Dividends")
+    dividend: float = Field(..., description="Dividend amount.", alias="Dividends", allow_inf_nan=False)
 
     @field_validator("date_", mode="before")
-    def parse_date(cls, value) -> date:
-        """Validator to parse date from timestamp to date."""
-        if isinstance(value, pd.Timestamp):
-            return value.to_pydatetime()
-        return value
+    def parse_date(cls, value) -> datetime:
+        """Require an actual event date, preserving provider timezone information."""
+        return observation_datetime(value)
 
 
 class StockHistory(BaseModel):
@@ -391,8 +383,11 @@ class StockHistory(BaseModel):
     stock_splits: float | None = Field(None, alias="Stock Splits", description="Stock splits")
 
 
-class StockInfo_v2(BaseModel):
+class CuratedStockInfo(BaseModel):
     """Schema for general stock information."""
+
+    # Preserve the existing wire schema title while using a purpose-based Python name.
+    model_config = ConfigDict(title="StockInfo_v2")
 
     symbol: str | None = Field(None, description="Ticker symbol", alias="symbol")
     short_name: str | None = Field(None, description="Short name of the company", alias="shortName")
@@ -433,22 +428,24 @@ class StockInfo_v2(BaseModel):
     @field_validator("ex_dividend_date", mode="before")
     @classmethod
     def convert_ex_dividend_date(cls, v):
-        """Convert exDividendDate from Unix timestamp (int/str) to datetime, or pass through if already datetime/None."""
-        if v is None or isinstance(v, datetime):
-            return v
-        try:
-            # Accept int, float, or string representations of Unix timestamp
-            ts = int(float(v))
-            return datetime.fromtimestamp(ts)
-        except Exception:
-            return None
+        """Preserve absence and validate ISO/UTC epoch dates."""
+        return optional_datetime(v)
+
+
+# Existing Python imports refer to the same model, not a parallel subclass.
+StockInfo_v2 = CuratedStockInfo
 
 
 class StockSplit(BaseModel):
     """Stock split event for a ticker."""
 
     date: datetime = Field(..., description="Date of the stock split.", alias="date")
-    stock_splits: float = Field(..., description="Stock split", alias="stock_splits")
+    stock_splits: float = Field(..., description="Stock split", alias="stock_splits", allow_inf_nan=False)
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def parse_date(cls, value) -> datetime:
+        return observation_datetime(value)
 
 
 class CorporateActions(BaseModel):
@@ -629,56 +626,3 @@ class ValuationMeasuresEntry(BaseModel):
         if isinstance(value, float) and value != value:  # NaN is the only float that is != itself
             return None
         return value
-
-
-class WSJIntradayBar(BaseModel):
-    """A single intraday price bar from WSJ Michelangelo."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    timestamp: int = Field(..., description="Epoch timestamp in milliseconds")
-    date: str = Field(..., description="Date / time string in UTC")
-    open: float | None = Field(None, description="Open price")
-    high: float | None = Field(None, description="High price")
-    low: float | None = Field(None, description="Low price")
-    close: float = Field(..., description="Close / last price")
-    volume: float | None = Field(None, description="Bar trading volume")
-
-
-class WSJStockHistory(BaseModel):
-    """Historical stock timeseries from WSJ Michelangelo."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    symbol: str = Field(..., description="Stock ticker symbol (e.g. 'TSLA', 'AAPL')")
-    name: str = Field(..., description="Company name")
-    data_points: list[WSJIntradayBar] = Field(default_factory=list, description="Ordered price bars")
-
-
-class WSJBollingerBandPoint(BaseModel):
-    """Server-side computed Bollinger Band point from WSJ."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    timestamp: int = Field(..., description="Epoch timestamp in milliseconds")
-    date: str = Field(..., description="Date / time string")
-    price: float = Field(..., description="Close price")
-    lower_band: float = Field(..., description="Lower Bollinger band")
-    middle_band: float = Field(..., description="Middle Bollinger band (SMA)")
-    upper_band: float = Field(..., description="Upper Bollinger band")
-    bandwidth_pct: float | None = Field(
-        None, description="Bollinger bandwidth percentage ((upper - lower) / middle * 100)"
-    )
-
-
-class WSJBollingerBandsSeries(BaseModel):
-    """Timeseries of server-side computed Bollinger Bands from WSJ Michelangelo."""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    symbol: str = Field(..., description="Stock ticker symbol")
-    window: int = Field(..., description="Moving average calculation window (e.g. 20)")
-    multiplier: float = Field(..., description="Standard deviation multiplier (e.g. 2.0)")
-    data_points: list[WSJBollingerBandPoint] = Field(
-        default_factory=list, description="Calculated Bollinger Band points"
-    )

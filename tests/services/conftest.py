@@ -21,66 +21,64 @@ class StockRepositorySpy:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
 
-    def get_fast_info(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_fast_info", ticker, session))
+    def get_fast_info(self, ticker: str):
+        self.calls.append(("get_fast_info", ticker))
         return {"symbol": ticker}
 
-    def get_info(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_info", ticker, session))
+    def get_info(self, ticker: str):
+        self.calls.append(("get_info", ticker))
         return {"symbol": ticker}
 
-    def get_curated_info(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_curated_info", ticker, session))
+    def get_curated_info(self, ticker: str):
+        self.calls.append(("get_curated_info", ticker))
         return {"symbol": ticker}
 
-    def get_history(self, ticker: str, period: str = "1y", interval: str = "1d", session: Session | None = None):
-        self.calls.append(("get_history", ticker, period, interval, session))
+    def get_history(self, ticker: str, period: str = "1y", interval: str = "1d"):
+        self.calls.append(("get_history", ticker, period, interval))
         return []
 
-    def get_dividends(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_dividends", ticker, session))
+    def get_dividends(self, ticker: str):
+        self.calls.append(("get_dividends", ticker))
         return []
 
-    def get_financial_summary(self, ticker: str, session: Session | None = None) -> dict:
-        self.calls.append(("get_financial_summary", ticker, session))
+    def get_financial_summary(self, ticker: str) -> dict:
+        self.calls.append(("get_financial_summary", ticker))
         return {}
 
-    def get_risk_metrics(self, ticker: str, session: Session | None = None) -> dict:
-        self.calls.append(("get_risk_metrics", ticker, session))
+    def get_risk_metrics(self, ticker: str) -> dict:
+        self.calls.append(("get_risk_metrics", ticker))
         return {}
 
-    def get_dividend_summary(self, ticker: str, session: Session | None = None) -> dict:
-        self.calls.append(("get_dividend_summary", ticker, session))
+    def get_dividend_summary(self, ticker: str) -> dict:
+        self.calls.append(("get_dividend_summary", ticker))
         return {}
 
-    def get_price_target(self, ticker: str, session: Session | None = None) -> dict:
-        self.calls.append(("get_price_target", ticker, session))
+    def get_price_target(self, ticker: str) -> dict:
+        self.calls.append(("get_price_target", ticker))
         return {}
 
-    def get_extended_financial_summary(self, ticker: str, session: Session | None = None) -> dict:
-        self.calls.append(("get_extended_financial_summary", ticker, session))
+    def get_extended_financial_summary(self, ticker: str) -> dict:
+        self.calls.append(("get_extended_financial_summary", ticker))
         return {}
 
-    def get_quick_technical_indicators(self, ticker: str, session: Session | None = None) -> dict:
-        self.calls.append(("get_quick_technical_indicators", ticker, session))
+    def get_quick_technical_indicators(self, ticker: str) -> dict:
+        self.calls.append(("get_quick_technical_indicators", ticker))
         return {}
 
-    def get_splits(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_splits", ticker, session))
+    def get_splits(self, ticker: str):
+        self.calls.append(("get_splits", ticker))
         return []
 
-    def get_corporate_actions(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_corporate_actions", ticker, session))
+    def get_corporate_actions(self, ticker: str):
+        self.calls.append(("get_corporate_actions", ticker))
         return []
 
-    def get_news(self, ticker: str, session: Session | None = None):
-        self.calls.append(("get_news", ticker, session))
+    def get_news(self, ticker: str):
+        self.calls.append(("get_news", ticker))
         return []
 
-    def get_valuation_history(
-        self, ticker: str, freq: str = "quarterly", periods: int | None = 5, session: Session | None = None
-    ):
-        self.calls.append(("get_valuation_history", ticker, freq, periods, session))
+    def get_valuation_history(self, ticker: str, freq: str = "quarterly", periods: int | None = 5):
+        self.calls.append(("get_valuation_history", ticker, freq, periods))
         return []
 
 
@@ -170,6 +168,7 @@ def hist_factory() -> Callable[
         dataframe["High"] = list(high_values) if high_values is not None else dataframe["Close"]
         dataframe["Low"] = list(low_values) if low_values is not None else dataframe["Close"]
         dataframe["Volume"] = list(volume_values) if volume_values is not None else [1] * len(dataframe["Close"])
+        dataframe.index = pd.date_range("2024-01-01", periods=len(dataframe), tz="UTC")
         return dataframe
 
     return _make

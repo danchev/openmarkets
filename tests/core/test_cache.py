@@ -148,6 +148,49 @@ def test_nested_cached_calls_do_not_deadlock_on_lock_stripe_collision(monkeypatc
     assert result == [9]
 
 
+def test_blocked_cache_miss_does_not_block_an_independent_runtime(monkeypatch):
+    import openmarkets.core.cache as cache_module
+    from openmarkets.core.runtime import ProviderRuntime
+    from openmarkets.services.stock import StockService
+
+    # Force the same stripe regardless of the two services' distinct key identities.
+    monkeypatch.setattr(cache_module, "hash", lambda key: 0, raising=False)
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_fetch(ticker):
+        entered.set()
+        assert release.wait(timeout=5)
+        return {"price": 10}
+
+    slow_repository, fast_repository = Mock(), Mock()
+    slow_repository.get_fast_info.side_effect = slow_fetch
+    fast_repository.get_fast_info.return_value = {"price": 20}
+    first, second = ProviderRuntime(), ProviderRuntime()
+    try:
+        slow = StockService(repository=slow_repository, runtime=first)
+        fast = StockService(repository=fast_repository, runtime=second)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            pending = executor.submit(slow.get_fast_info, "AAPL")
+            try:
+                assert entered.wait(timeout=2)
+                independent = executor.submit(fast.get_fast_info, "AAPL")
+                assert independent.result(timeout=2) == {"price": 20}
+                assert not pending.done()
+                assert len(first.cache) == 0
+                assert len(second.cache) == 1
+            finally:
+                release.set()
+            assert pending.result(timeout=2) == {"price": 10}
+        assert slow.get_fast_info("AAPL") == {"price": 10}
+        assert fast.get_fast_info("AAPL") == {"price": 20}
+        slow_repository.get_fast_info.assert_called_once()
+        fast_repository.get_fast_info.assert_called_once()
+    finally:
+        release.set()
+        first.close()
+        second.close()
+
+
 def test_failed_computation_releases_coordination_and_is_not_cached():
     cache = TTLCache()
     compute = Mock(side_effect=[ValueError("failed"), {"values": [1]}])

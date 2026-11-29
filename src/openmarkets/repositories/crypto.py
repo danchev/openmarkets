@@ -10,42 +10,42 @@ import yfinance as yf
 from curl_cffi.requests import Session
 
 from openmarkets.core.constants import DEFAULT_SENTIMENT_TICKERS, TOP_CRYPTO_TICKERS
-from openmarkets.core.exceptions import APIError, DataUnavailableError, InvalidSymbolError
-from openmarkets.core.provider import dataframe_records
-from openmarkets.core.types import INTERVALS, PERIODS, Interval, Period
+from openmarkets.core.exceptions import DataUnavailableError
+from openmarkets.core.provider import ProviderAdapter, decode_model, yahoo_operation
+from openmarkets.core.types import Interval, Period
+from openmarkets.repositories.history import YahooHistoryRepository, yahoo_history_records
 from openmarkets.schemas.crypto import CryptoFastInfo, CryptoHistory, CryptoSentiment, CryptoSentimentEntry
 
 
-class YFinanceCryptoRepository:
+class YFinanceCryptoRepository(ProviderAdapter):
     """Repository for fetching crypto data from yfinance."""
 
-    def get_crypto_info(self, ticker: str, session: Session | None = None) -> CryptoFastInfo:
+    @yahoo_operation
+    def get_crypto_info(self, ticker: str) -> CryptoFastInfo:
         """Retrieve fast info for a cryptocurrency.
 
         Args:
             ticker: Cryptocurrency symbol (e.g., 'BTC', 'ETH').
-            session: Optional HTTP session for request handling.
 
         Returns:
             Fast info data for the cryptocurrency.
         """
+        session = self.session
         normalized_ticker = self._normalize_ticker(ticker)
         ticker_obj = yf.Ticker(normalized_ticker, session=session)
         fast_info = ticker_obj.fast_info
         if not fast_info:
-            raise InvalidSymbolError(f"Symbol '{ticker}' not found or invalid.")
-        return CryptoFastInfo(**fast_info)
+            raise DataUnavailableError(f"No cryptocurrency data available for symbol '{ticker}'.")
+        return decode_model(CryptoFastInfo, fast_info, "crypto CryptoFastInfo")
 
-    def get_crypto_history(
-        self, ticker: str, period: Period = "1y", interval: Interval = "1d", session: Session | None = None
-    ) -> list[CryptoHistory]:
+    @yahoo_operation
+    def get_crypto_history(self, ticker: str, period: Period = "1y", interval: Interval = "1d") -> list[CryptoHistory]:
         """Retrieve historical price data for a cryptocurrency.
 
         Args:
             ticker: Cryptocurrency symbol.
             period: Time period (1d, 5d, 1mo, 3mo, 6mo, 1y, 2y, 5y, 10y, ytd, max).
             interval: Data interval (1m, 2m, 5m, 15m, 30m, 60m, 90m, 1h, 1d, 5d, 1wk, 1mo, 3mo).
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of historical data points.
@@ -53,21 +53,18 @@ class YFinanceCryptoRepository:
         Raises:
             ValueError: If period or interval is invalid.
         """
-        self._validate_period(period)
-        self._validate_interval(interval)
         normalized_ticker = self._normalize_ticker(ticker)
-        ticker_obj = yf.Ticker(normalized_ticker, session=session)
-        records = dataframe_records(
-            ticker_obj.history(period=period, interval=interval), f"cryptocurrency history for {normalized_ticker}"
+        frame = YahooHistoryRepository(session=self._session, runtime=self._runtime).get_frame(
+            normalized_ticker, period, interval, adjusted=True, preserve_gaps=False
         )
-        return [CryptoHistory(**row) for row in records]
+        return [decode_model(CryptoHistory, row, "crypto CryptoHistory") for row in yahoo_history_records(frame)]
 
-    def get_top_cryptocurrencies(self, count: int = 10, session: Session | None = None) -> list[CryptoFastInfo]:
+    @yahoo_operation
+    def get_top_cryptocurrencies(self, count: int = 10) -> list[CryptoFastInfo]:
         """Retrieve quotes for a configured major-cryptocurrency watchlist.
 
         Args:
             count: Number of cryptocurrencies to retrieve (max 20).
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of configured major cryptocurrencies.
@@ -75,16 +72,14 @@ class YFinanceCryptoRepository:
         if not 1 <= count <= 20:
             raise ValueError("count must be between 1 and 20")
         selected_cryptos = TOP_CRYPTO_TICKERS[:count]
-        return [self.get_crypto_info(crypto, session=session) for crypto in selected_cryptos]
+        return [self.get_crypto_info(crypto) for crypto in selected_cryptos]
 
-    def get_crypto_fear_greed_proxy(
-        self, tickers: list[str] | None = None, session: Session | None = None
-    ) -> CryptoSentiment:
+    @yahoo_operation
+    def get_crypto_fear_greed_proxy(self, tickers: list[str] | None = None) -> CryptoSentiment:
         """Calculate a sentiment proxy based on cryptocurrency price movements.
 
         Args:
             tickers: List of cryptocurrency symbols. Uses defaults if None.
-            session: Optional HTTP session for request handling.
 
         Returns:
             Sentiment analysis and supporting per-asset data.
@@ -92,16 +87,12 @@ class YFinanceCryptoRepository:
         Raises:
             APIError: If sentiment data could not be retrieved from upstream.
         """
+        session = self.session
         if tickers is None:
             tickers = DEFAULT_SENTIMENT_TICKERS
         elif not tickers:
             raise ValueError("tickers must contain at least one symbol")
-        try:
-            sentiment_data = self._collect_crypto_sentiment_data(tickers, session)
-        except DataUnavailableError:
-            raise
-        except Exception as error:
-            raise APIError(f"Failed to retrieve crypto sentiment data: {error}") from error
+        sentiment_data = self._collect_crypto_sentiment_data(tickers, session)
 
         average_change = self._calculate_average_weekly_change(sentiment_data)
         sentiment_label = self._determine_sentiment_label(average_change)
@@ -122,41 +113,6 @@ class YFinanceCryptoRepository:
         if normalized.endswith("-USD"):
             return normalized
         return f"{normalized}-USD"
-
-    def _validate_period(self, period: str) -> None:
-        """Validate the period parameter.
-
-        Args:
-            period: Time period to validate.
-
-        Raises:
-            ValueError: If period is invalid.
-        """
-        if period not in PERIODS:
-            raise ValueError(f"Invalid period. Must be one of: {', '.join(PERIODS)}.")
-
-    def _validate_interval(self, interval: str) -> None:
-        """Validate the interval parameter.
-
-        Args:
-            interval: Data interval to validate.
-
-        Raises:
-            ValueError: If interval is invalid.
-        """
-        if interval not in INTERVALS:
-            raise ValueError(f"Invalid interval. Must be one of: {', '.join(INTERVALS)}.")
-
-    def _convert_dataframe_to_history(self, dataframe) -> list[CryptoHistory]:
-        """Convert pandas DataFrame to list of CryptoHistory objects.
-
-        Args:
-            dataframe: Pandas DataFrame containing historical data.
-
-        Returns:
-            List of CryptoHistory objects.
-        """
-        return [CryptoHistory(**row) for row in dataframe.to_dict(orient="records")]
 
     def _collect_crypto_sentiment_data(self, tickers: list[str], session: Session | None) -> list[dict]:
         """Collect sentiment data for given cryptocurrency tickers.
@@ -187,8 +143,9 @@ class YFinanceCryptoRepository:
         Returns:
             Dictionary with sentiment data or None if insufficient history.
         """
-        ticker_obj = yf.Ticker(self._normalize_ticker(crypto), session=session)
-        history = ticker_obj.history(period="7d")
+        history = YahooHistoryRepository(session=session, runtime=self._runtime).get_frame(
+            self._normalize_ticker(crypto), "7d", adjusted=True, preserve_gaps=False
+        )
         if len(history) < 2:
             return None
         weekly_change = self._calculate_weekly_change(history)
