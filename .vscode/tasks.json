@@ -21,7 +21,7 @@
     {
       "label": "Build Docs",
       "type": "shell",
-      "command": "uv run sphinx-build -M html docs/source docs/build",
+      "command": "uv run --frozen --group docs mkdocs build --strict",
       "args": [],
       "group": {
         "kind": "build",
@@ -36,26 +36,9 @@
       "problemMatcher": []
     },
     {
-      "label": "Run Tests (unittest)",
-      "type": "shell",
-      "command": "uv run python -m unittest discover -s tests",
-      "args": [],
-      "group": {
-        "kind": "test",
-        "isDefault": true
-      },
-      "presentation": {
-        "echo": true,
-        "reveal": "always",
-        "focus": false,
-        "panel": "dedicated"
-      },
-      "problemMatcher": []
-    },
-    {
       "label": "Run Tests (pytest)",
       "type": "shell",
-      "command": "uv run pytest",
+      "command": "uv run --frozen pytest",
       "args": [],
       "group": {
         "kind": "test",
@@ -72,7 +55,7 @@
     {
       "label": "Run Tests with Coverage",
       "type": "shell",
-      "command": "uv run coverage run -m pytest && coverage report",
+      "command": "uv run --frozen pytest --cov-report=term-missing --cov-report=html",
       "args": [],
       "group": {
         "kind": "test",

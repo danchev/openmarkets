@@ -37,21 +37,23 @@ license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
 requires-python = ">=3.11.5"
 dependencies = [
+    # 0.17.0 bundles the Brotli security fix for http2shell.
+    "curl-cffi>=0.17.0",
     "mcp[cli]>=2.0.0,<3",
     "httpx2>=2.12.0,<3",
-    "yfinance>=1.5.2",
-    # Security floors for transitive HTML parsing and trace propagation.
-    "soupsieve>=4.0.0",
+    # Security floor for MCP's trace propagation dependency.
     "opentelemetry-api>=1.45.2",
-    "lxml>=6.0.2",
-    "curl-cffi>=0.13.0",
-    "numpy>=2.0.0; python_version < '3.13'",
-    "numpy>=2.1.0; python_version >= '3.13' and python_version < '3.14'",
-    "numpy>=2.3.2; python_version >= '3.14'",
-    "pandas>=2.3.3",
     "pydantic>=2.11.0",
     "pydantic-settings>=2.7.0",
     "starlette>=0.50.0",
+    "yfinance>=1.5.2",
+    "pandas>=2.3.3",
+    "numpy>=2.0.0; python_version < '3.13'",
+    "numpy>=2.1.0; python_version >= '3.13' and python_version < '3.14'",
+    "numpy>=2.3.2; python_version >= '3.14'",
+    # Security floors for Yahoo's transitive HTML parsing dependencies.
+    "soupsieve>=4.0.0",
+    "lxml>=6.0.2",
 ]
 
 [project.urls]
@@ -97,6 +99,10 @@ commit = [
     "pre-commit>=4.5.1",
 ]
 
+[tool.uv]
+# Resolve current stable releases; uv.lock keeps installed versions reproducible.
+exclude-newer = "0 days"
+
 [tool.ruff]
 fix = true
 show-fixes = true
@@ -117,6 +123,7 @@ indent-style = "space"
 line-ending = "auto"
 
 [tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-n auto --cov=src/openmarkets --cov-report=html --cov-report=term-missing --cov-fail-under=70 -m \"not live\""
 testpaths = ["tests"]
 python_files = "test_*.py"
