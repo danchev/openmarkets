@@ -220,7 +220,8 @@ def _register_all_services(
 
     Check provider dependencies before importing services, then validate all
     selected tool names before publication. Invalid configuration must not
-    silently shrink the requested surface.
+    silently shrink the requested surface. Return the published tool names mapped
+    to enabled providers in preference order.
     """
     selections = select_surface(profile, modules, providers)
     required = {provider for selection in selections for provider in selection.providers}
@@ -342,14 +343,14 @@ def create_mcp(config: Settings | None = None) -> CORSMCPServer:
     configuration = config if config is not None else get_settings()
     server = _create_server(configuration)
     try:
-        sources = _register_all_services(
+        published_sources = _register_all_services(
             server,
             profile=configuration.profile,
             modules=configuration.modules,
             providers=configuration.providers,
             runtime=server.provider_runtime,
         )
-        register_research_context(server, sources)
+        register_research_context(server, published_sources)
     except BaseException:
         server.close()
         raise

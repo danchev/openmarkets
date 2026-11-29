@@ -33,7 +33,7 @@ Use `resources/list` and `resources/read` to discover and read:
 
 | URI | Content |
 | --- | --- |
-| `openmarkets://reference/providers` | JSON describing enabled providers and preference order where shared tools have multiple enabled sources; no automatic fallback |
+| `openmarkets://reference/providers` | JSON describing enabled providers and tool source preferences, including a single enabled source; no automatic fallback |
 | `openmarkets://reference/data-conventions` | Markdown covering missing data, dates, price adjustments, indicator warm-up, portfolio assumptions, backtests, and citations |
 
 These references perform no provider requests. They complement the tool catalog
