@@ -1,5 +1,7 @@
 """Pydantic schemas for physical commodities and futures."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -20,6 +22,9 @@ class CommodityHistoryPoint(BaseModel):
 class CommodityQuote(BaseModel):
     """Current price quote and summary for a commodity."""
 
+    source: Literal["wsj"] = "wsj"
+    adjustment: Literal["wsj_native"] = "wsj_native"
+
     model_config = ConfigDict(populate_by_name=True)
 
     symbol: str = Field(..., description="Commodity symbol or alias (e.g. CRUDE_OIL, GOLD, WHEAT)")
@@ -32,6 +37,9 @@ class CommodityQuote(BaseModel):
 
 class CommodityHistory(BaseModel):
     """Historical timeseries of commodity prices."""
+
+    source: Literal["wsj"] = "wsj"
+    adjustment: Literal["wsj_native"] = "wsj_native"
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -47,21 +55,26 @@ class FertilizerPoint(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    timestamp: int = Field(..., description="Unix timestamp in milliseconds")
+    timestamp: int = Field(..., strict=True, description="Unix timestamp in milliseconds")
     date: str = Field(..., description="Date string (YYYY-MM-DD)")
     price_index: float = Field(
-        ..., description="Green Markets North American Fertilizer Price Index level ($/ton index)"
+        ...,
+        strict=True,
+        allow_inf_nan=False,
+        description="Green Markets North American Fertilizer Price Index level ($/ton index)",
     )
 
 
 class FertilizerIndexSeries(BaseModel):
     """Green Markets North American Fertilizer Price Index timeseries."""
 
+    source: Literal["greenmarkets"] = "greenmarkets"
+
     model_config = ConfigDict(populate_by_name=True)
 
     name: str = Field("Green Markets North American Fertilizer Price Index", description="Benchmark index name")
     provider: str = Field("Green Markets / Bloomberg / Dow Jones", description="Data provider")
     unit: str = Field("USD/short ton index", description="Price index unit")
-    latest_price: float = Field(..., description="Most recent weekly index value")
+    latest_price: float = Field(..., strict=True, allow_inf_nan=False, description="Most recent weekly index value")
     latest_date: str = Field(..., description="Date of the latest weekly release")
     data_points: list[FertilizerPoint] = Field(default_factory=list, description="Historical weekly index levels")

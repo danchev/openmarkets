@@ -30,7 +30,7 @@ def test_commodities_service_delegation():
     repo_mock.get_softs_quotes.return_value = []
     repo_mock.get_fertilizer_index.return_value = None
 
-    service = CommoditiesService(repository=repo_mock)
+    service = CommoditiesService(repository=repo_mock, fertilizer_repository=repo_mock)
 
     quote = service.get_commodity_quote("CRUDE_OIL")
     assert quote.price == 75.50

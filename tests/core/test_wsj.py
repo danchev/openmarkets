@@ -7,9 +7,30 @@ import pytest
 from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.core.wsj import (
     _build_wsj_headers,
+    decode_wsj_series,
     fetch_wsj_timeseries,
     resolve_wsj_key,
 )
+
+
+@pytest.mark.parametrize("timestamp", [10**1000, -(10**1000), 253402300800000, -62135596800001])
+def test_decode_rejects_out_of_range_dates_even_for_null_observations(timestamp):
+    payload = {"TimeInfo": {"Ticks": [timestamp]}, "Series": [{"DataPoints": [None]}]}
+    with pytest.raises(ProviderContractError, match="supported date range"):
+        decode_wsj_series(payload)
+
+
+@pytest.mark.parametrize("value", [10**1000, -(10**1000), float("inf"), float("nan"), True, "100"])
+def test_decode_rejects_invalid_observation_numbers(value):
+    payload = {"TimeInfo": {"Ticks": [1616457600000]}, "Series": [{"DataPoints": [[value]]}]}
+    with pytest.raises(ProviderContractError):
+        decode_wsj_series(payload)
+
+
+def test_decode_preserves_valid_numeric_values_and_gaps():
+    values = [0, -1, 1.5, 1e308, None]
+    payload = {"TimeInfo": {"Ticks": [1616457600000]}, "Series": [{"DataPoints": [values]}]}
+    assert decode_wsj_series(payload) == ([1616457600000], [values])
 
 
 def test_resolve_wsj_key():

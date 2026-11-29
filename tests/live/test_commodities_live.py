@@ -1,5 +1,7 @@
 """Real WSJ Michelangelo API tests for CommoditiesService."""
 
+import pytest
+
 from openmarkets.schemas.commodities import CommodityHistory, CommodityQuote
 from openmarkets.services.commodities import CommoditiesService
 from tests.live.conftest import tolerate_network_errors
@@ -36,6 +38,22 @@ def test_get_energy_prices_live():
         assert len(quotes) == 5
         assert any(q.symbol == "CRUDE_OIL" and q.price > 0 for q in quotes)
         assert any(q.symbol == "BRENT_CRUDE" and q.price > 0 for q in quotes)
+
+
+@pytest.mark.parametrize(
+    "method,symbols",
+    [
+        ("get_metals_prices", {"GOLD", "SILVER", "COPPER", "PLATINUM", "PALLADIUM"}),
+        ("get_agriculture_prices", {"WHEAT", "CORN", "SOYBEANS", "COFFEE", "SUGAR"}),
+        ("get_livestock_prices", {"LIVE_CATTLE", "FEEDER_CATTLE", "LEAN_HOGS"}),
+        ("get_softs_prices", {"COFFEE", "SUGAR", "COCOA", "COTTON"}),
+    ],
+)
+def test_remaining_commodity_baskets_live(method, symbols):
+    quotes = getattr(CommoditiesService(), method)()
+    assert {quote.symbol for quote in quotes} == symbols
+    assert all(quote.price > 0 and quote.unit and quote.date for quote in quotes)
+    assert all(quote.source == "wsj" and quote.adjustment == "wsj_native" for quote in quotes)
 
 
 def test_get_commodity_history_live():

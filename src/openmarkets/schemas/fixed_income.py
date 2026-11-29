@@ -1,5 +1,7 @@
 """Pydantic schemas for fixed income, bond yields, and yield curves."""
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -18,9 +20,15 @@ class TreasuryYieldPoint(BaseModel):
 class TreasuryYieldCurve(BaseModel):
     """Complete snapshot of the US Treasury yield curve."""
 
+    source: Literal["wsj"] = "wsj"
+
     model_config = ConfigDict(populate_by_name=True)
 
     as_of_date: str = Field(..., description="Date of the yield curve snapshot")
+    mixed_observation_dates: bool = Field(
+        False, description="True when maturities have different observation dates; spreads require matching dates"
+    )
+    missing_maturities: list[str] = Field(default_factory=list, description="Requested maturities with no observations")
     yields: list[TreasuryYieldPoint] = Field(default_factory=list, description="Yield curve points by maturity")
     spread_2y_10y_bps: float | None = Field(None, description="2Y/10Y spread in basis points ((10Y - 2Y) * 100)")
     spread_3m_10y_bps: float | None = Field(None, description="3M/10Y spread in basis points ((10Y - 3M) * 100)")
@@ -31,6 +39,8 @@ class TreasuryYieldCurve(BaseModel):
 
 class FixedIncomeHistory(BaseModel):
     """Historical timeseries of bond yields."""
+
+    source: Literal["wsj"] = "wsj"
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -58,9 +68,17 @@ class SovereignYieldQuote(BaseModel):
 class GlobalSovereignYields(BaseModel):
     """Comparison snapshot of major global 10-year sovereign bond benchmark yields."""
 
+    source: Literal["wsj"] = "wsj"
+
     model_config = ConfigDict(populate_by_name=True)
 
     as_of_date: str = Field(..., description="Snapshot date")
+    mixed_observation_dates: bool = Field(
+        False, description="True when quotes have different observation dates; cross-date spreads are omitted"
+    )
+    missing_symbols: list[str] = Field(
+        default_factory=list, description="Requested sovereign symbols with no observations"
+    )
     sovereigns: list[SovereignYieldQuote] = Field(
         default_factory=list, description="Benchmark 10-year yields across major economies"
     )

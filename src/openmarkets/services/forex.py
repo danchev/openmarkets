@@ -2,31 +2,38 @@
 
 from curl_cffi.requests import Session
 
-from openmarkets.core.cache import cached
-from openmarkets.core.http import get_session
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.repositories.forex import ForexRepository, WSJForexRepository
 from openmarkets.schemas.forex import ForexHistory, ForexQuote
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class ForexService(ToolRegistrationMixin):
+class ForexService(ServiceAdapter):
     """Service providing foreign exchange rates, currency pairs, and dollar index metrics."""
 
     def __init__(
         self,
         repository: ForexRepository | None = None,
         session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
     ) -> None:
-        self.repository = repository or WSJForexRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else WSJForexRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests."""
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> ForexRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_forex_quote(self, pair: str) -> ForexQuote:
         """Fetch current or latest foreign exchange quote for a currency pair.
 
@@ -36,10 +43,10 @@ class ForexService(ToolRegistrationMixin):
         Returns:
             Real-time or latest exchange rate with timestamp and currency breakdown.
         """
-        return self.repository.get_forex_quote(pair=pair, session=self.session)
+        return self.repository.get_forex_quote(pair=pair)
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_forex_history(
         self,
         pair: str,
@@ -60,11 +67,10 @@ class ForexService(ToolRegistrationMixin):
             pair=pair,
             timeframe=timeframe,
             step=step,
-            session=self.session,
         )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_major_currencies(self) -> list[ForexQuote]:
         """Fetch real-time snapshot quotes for all major global currency pairs.
 
@@ -73,10 +79,10 @@ class ForexService(ToolRegistrationMixin):
         Returns:
             List of major currency pair quotes.
         """
-        return self.repository.get_major_currencies(session=self.session)
+        return self.repository.get_major_currencies()
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_dollar_index_dxy(self) -> ForexQuote:
         """Fetch current US Dollar Index (DXY) quote.
 
@@ -85,7 +91,7 @@ class ForexService(ToolRegistrationMixin):
         Returns:
             Current DXY index quote.
         """
-        return self.repository.get_dollar_index_dxy(session=self.session)
+        return self.repository.get_dollar_index_dxy()
 
 
 forex_service = ForexService()

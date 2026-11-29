@@ -4,11 +4,17 @@ Fetches public macroeconomic timeseries data from the Federal Reserve Bank of St
 without requiring mandatory API keys.
 """
 
+import csv
+import math
+from datetime import date
+from io import StringIO
 from typing import Any
 
 from curl_cffi.requests import Session
 
+from openmarkets.core.exceptions import APIError, DataUnavailableError, ProviderContractError, ProviderUnavailableError
 from openmarkets.core.http import get_session
+from openmarkets.core.provider import provider_operation
 
 # Catalog of primary macroeconomic series metadata
 FRED_SERIES_CATALOG: dict[str, dict[str, str]] = {
@@ -108,55 +114,72 @@ _FRED_HEADERS = {
 }
 
 
+@provider_operation
 def fetch_fred_timeseries(
     series_id: str,
     session: Session | None = None,
-    timeout: float = 10.0,
+    timeout: float | None = None,
 ) -> list[dict[str, Any]]:
     """Fetch timeseries data for a given FRED series ID.
 
     Args:
         series_id: The FRED series identifier (e.g. 'CPIAUCSL', 'FEDFUNDS').
         session: Optional curl_cffi Session instance.
-        timeout: Request timeout in seconds.
+        timeout: Optional override; otherwise the owned session timeout applies.
 
     Returns:
         List of dicts with 'date' (YYYY-MM-DD) and 'value' (float).
 
     Raises:
-        ValueError: If the series cannot be retrieved or is invalid.
+        DataUnavailableError: A valid response contains no observations.
+        ProviderContractError: The upstream CSV is malformed.
+        ProviderUnavailableError: A transport or temporary upstream failure occurs.
     """
     series_key = series_id.strip().upper()
+    if not series_key or not all(character.isalnum() or character == "_" for character in series_key):
+        raise ValueError("series_id must contain only letters, digits, and underscores")
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout must be finite and positive")
     url = f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_key}"
-    sess = session or get_session()
-
-    try:
-        resp = sess.get(url, headers=_FRED_HEADERS, timeout=timeout)
-    except Exception as e:
-        raise ValueError(f"Failed to fetch FRED series '{series_key}': {e}") from e
-
+    sess = session if session is not None else get_session()
+    resp = (
+        sess.get(url, headers=_FRED_HEADERS)
+        if timeout is None
+        else sess.get(url, headers=_FRED_HEADERS, timeout=timeout)
+    )
+    if resp.status_code == 404:
+        raise DataUnavailableError(f"FRED endpoint returned HTTP 404 for series '{series_key}'")
+    if resp.status_code == 429 or resp.status_code >= 500:
+        raise ProviderUnavailableError(f"FRED endpoint returned HTTP {resp.status_code} for series '{series_key}'")
     if resp.status_code != 200:
-        raise ValueError(f"FRED endpoint returned HTTP {resp.status_code} for series '{series_key}'")
-
-    lines = resp.text.strip().splitlines()
-    if len(lines) <= 1:
-        raise ValueError(f"Empty or invalid response from FRED for series '{series_key}'")
-
+        raise APIError(f"FRED endpoint returned HTTP {resp.status_code} for series '{series_key}'")
+    if not isinstance(resp.text, str):
+        raise ProviderContractError("FRED response must be CSV text")
+    reader = csv.reader(StringIO(resp.text))
+    header = next(reader, [])
+    if (
+        len(header) != 2
+        or header[0].strip().lower() not in ("observation_date", "date")
+        or header[1].strip() != series_key
+    ):
+        raise ProviderContractError(f"Invalid FRED CSV header for '{series_key}'")
     results: list[dict[str, Any]] = []
-    for line in lines[1:]:
-        parts = line.split(",")
-        if len(parts) < 2:
+    for row in reader:
+        if not row:
             continue
-        date_str, val_str = parts[0].strip(), parts[1].strip()
-        if not date_str or val_str in (".", "", "ND", "null"):
+        if len(row) != 2:
+            raise ProviderContractError(f"Malformed FRED observation for '{series_key}'")
+        date_str, val_str = (part.strip() for part in row)
+        if val_str in (".", "", "ND", "null"):
             continue
         try:
-            val = float(val_str)
-            results.append({"date": date_str, "value": val})
-        except ValueError:
-            continue
-
+            observation_date = date.fromisoformat(date_str)
+            value = float(val_str)
+        except ValueError as exc:
+            raise ProviderContractError(f"Invalid FRED observation for '{series_key}'") from exc
+        if not math.isfinite(value):
+            raise ProviderContractError(f"Non-finite FRED observation for '{series_key}'")
+        results.append({"date": observation_date.isoformat(), "value": value})
     if not results:
-        raise ValueError(f"No valid data points parsed for FRED series '{series_key}'")
-
+        raise DataUnavailableError(f"No observations available for FRED series '{series_key}'")
     return results
