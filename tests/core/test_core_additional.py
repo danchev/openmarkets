@@ -1,8 +1,19 @@
 import importlib
 from importlib import metadata
 
+import pytest
+
 import openmarkets
 import openmarkets.core.mcpserver as mcpserver
+
+
+@pytest.fixture(autouse=True)
+def restore_package_versions():
+    """Reloaded module attributes outlive monkeypatch; restore both packages."""
+    core = importlib.import_module("openmarkets.core")
+    package_version, core_version = openmarkets.__version__, core.__version__
+    yield
+    openmarkets.__version__, core.__version__ = package_version, core_version
 
 
 def test_openmarkets_version_fallback_on_exception(monkeypatch):

@@ -1,88 +1,112 @@
-"""Helpers for running independent blocking calls concurrently.
+"""Bounded execution for aggregate tools' blocking provider calls.
 
-The aggregate tools (``get_full_analysis`` and friends) each issue several
-independent upstream requests. Run sequentially their latency is the sum of
-every call; run concurrently it is the slowest one. Every repository call is
-blocking I/O, so a thread pool is the right tool - the GIL is released while
-waiting on the network.
+Threads overlap I/O where providers permit concurrency; provider-specific
+gates such as Yahoo's session lock may still serialize acquisition. Aggregate
+deadlines bound waiting, while running requests finish under transport limits.
 """
 
 import atexit
+import math
 import threading
+import time
 from concurrent.futures import FIRST_EXCEPTION, Future, ThreadPoolExecutor, wait
 from typing import Any, Callable
 
-_executor: ThreadPoolExecutor | None = None
+
+class ExecutionPool:
+    """Own bounded blocking work with a deadline covering queueing and execution.
+
+    Saturated pools reject work immediately. On failure, queued work is
+    cancelled; running HTTP requests finish under their transport timeouts.
+    If multiple operations fail, the first failing input in insertion order
+    among the observed completed operations determines the reported error.
+    """
+
+    def __init__(self, workers: int = 16, capacity: int = 32, timeout: float = 30.0):
+        if workers < 1 or capacity < workers or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("Require positive workers/timeout and capacity >= workers")
+        self.timeout = timeout
+        self._executor = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="openmarkets-provider")
+        self._slots = threading.BoundedSemaphore(capacity)
+        self._closed = False
+
+    def gather(self, calls: dict[str, Callable[[], Any]]) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError("Provider execution pool is closed")
+        if not calls:
+            return {}
+        deadline = time.monotonic() + self.timeout
+        futures: dict[str, Future[Any]] = {}
+        try:
+            for key, call in calls.items():
+                if not self._slots.acquire(blocking=False):
+                    raise TimeoutError("Provider execution capacity is exhausted; retry later")
+                try:
+                    future = self._executor.submit(call)
+                except BaseException:
+                    self._slots.release()
+                    raise
+                future.add_done_callback(lambda _future: self._slots.release())
+                futures[key] = future
+            done, pending = wait(
+                futures.values(), timeout=max(0.0, deadline - time.monotonic()), return_when=FIRST_EXCEPTION
+            )
+            for future in futures.values():
+                if future in done and (exception := future.exception()) is not None:
+                    raise exception
+            if pending:
+                raise TimeoutError("Provider execution exceeded its aggregate deadline")
+            return {key: future.result() for key, future in futures.items()}
+        finally:
+            for future in futures.values():
+                if not future.done():
+                    future.cancel()
+
+    def close(self) -> None:
+        """Cancel queued work and drain running calls before releasing transport resources."""
+        self._closed = True
+        self._executor.shutdown(wait=True, cancel_futures=True)
+
+
+_default_pool: ExecutionPool | None = None
 _lock = threading.Lock()
-_submission_slots = threading.BoundedSemaphore(32)
 
 
-def _bounded_submit(executor: ThreadPoolExecutor, call: Callable[[], Any]) -> Future[Any]:
-    _submission_slots.acquire()
-    try:
-        future = executor.submit(call)
-    except BaseException:
-        _submission_slots.release()
-        raise
-    # A done callback runs for every terminal state, including cancellation.
-    # Releasing inside the worker would leak a slot when a queued future is
-    # cancelled before its callable ever starts.
-    future.add_done_callback(lambda _future: _submission_slots.release())
-    return future
+def get_pool() -> ExecutionPool:
+    """Compatibility default for direct Python callers without a server runtime."""
+    global _default_pool
+    with _lock:
+        if _default_pool is None:
+            _default_pool = ExecutionPool()
+        return _default_pool
 
 
 def get_executor() -> ThreadPoolExecutor:
-    """Return the process-wide ThreadPoolExecutor, creating it on first use."""
-    global _executor
-    if _executor is None:
-        with _lock:
-            if _executor is None:
-                _executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="openmarkets-worker")
-    return _executor
+    """Compatibility access to the raw executor; submissions bypass pool limits.
+
+    Use gather() for bounded named work. Servers own separate execution pools.
+    """
+    return get_pool()._executor
 
 
 def shutdown_executor() -> None:
-    """Shut down the process-wide ThreadPoolExecutor if one was created."""
-    global _executor
+    """Drain the direct-call pool; independent server pools are unaffected."""
+    global _default_pool
     with _lock:
-        if _executor is not None:
-            _executor.shutdown(wait=False)
-            _executor = None
+        pool, _default_pool = _default_pool, None
+    if pool is not None:
+        pool.close()
 
 
 atexit.register(shutdown_executor)
 
 
 def gather(calls: dict[str, Callable[[], Any]]) -> dict[str, Any]:
-    """Run each callable concurrently and return the results by key.
+    """Run named operations using the bounded direct-call pool.
 
-    The value type is ``Any`` deliberately: callers pass heterogeneous
-    callables whose results populate differently-typed model fields, and a
-    TypeVar would unify them into a union that matches no single field.
-
-    Args:
-        calls: Mapping of result name to a zero-argument callable.
-
-    Returns:
-        Mapping of the same keys to each callable's return value.
-
-    Raises:
-        Exception: The first exception raised by any callable, so a failing
-            sub-request surfaces rather than being silently omitted.
+    Capacity exhaustion and the 30-second aggregate deadline raise TimeoutError.
+    Pending tasks are cancelled on failure; already running I/O finishes under
+    its transport timeout. For simultaneous failures, input order selects among
+    the observed completed failures. Servers use their own ExecutionPool.
     """
-    if not calls:
-        return {}
-
-    executor = get_executor()
-    futures = {key: _bounded_submit(executor, call) for key, call in calls.items()}
-    done, pending = wait(futures.values(), return_when=FIRST_EXCEPTION)
-    failure = None
-    for future in done:
-        if not future.cancelled() and (exception := future.exception()) is not None:
-            failure = exception
-            break
-    if failure is not None:
-        for future in pending:
-            future.cancel()
-        raise failure
-    return {key: future.result() for key, future in futures.items()}
+    return get_pool().gather(calls)

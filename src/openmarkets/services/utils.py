@@ -80,7 +80,7 @@ def _read_only_tool_annotations(tool_name: str) -> ToolAnnotations:
 
     MCP directory reviewers require a human-readable title in addition to the
     behavioral hints.  Service method names are already stable, descriptive
-    snake_case identifiers, so deriving the title keeps all 127 registrations
+    snake_case identifiers, so deriving the title keeps registrations
     consistent without maintaining a second catalog.
     """
     return ToolAnnotations(
@@ -134,15 +134,17 @@ class ToolRegistrar(Protocol):
 
 
 class ToolRegistrationMixin:
-    """Mixin that registers explicitly marked methods as MCP tools."""
+    """Publish explicitly marked methods without managing their dependencies."""
 
-    def register_tool_methods(self, tool_registrar: ToolRegistrar) -> None:
+    def register_tool_methods(self, tool_registrar: ToolRegistrar, *, include: frozenset[str] | None = None) -> None:
         """Register every method marked with :func:`tool`.
 
         Args:
             tool_registrar: MCP server instance with a tool() decorator method.
         """
         for attribute_name in dir(type(self)):
+            if include is not None and attribute_name not in include:
+                continue
             class_attribute = getattr(type(self), attribute_name, None)
             if not is_tool(class_attribute):
                 continue

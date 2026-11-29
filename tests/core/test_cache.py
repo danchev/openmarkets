@@ -1,6 +1,7 @@
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock
 
 import pytest
 
@@ -60,6 +61,36 @@ def test_get_global_cache():
     assert isinstance(cache, TTLCache)
 
 
+def test_equivalent_call_forms_and_mapping_order_share_a_cache_entry():
+    calls = []
+
+    @cached()
+    def calculate(value, options=None):
+        calls.append(value)
+        return value
+
+    assert calculate(5) == calculate(value=5, options=None)
+    assert calculate(6, {"a": 1, "b": 2}) == calculate(options={"b": 2, "a": 1}, value=6)
+    assert calls == [5, 6]
+
+
+def test_cache_does_not_mutate_owners_or_ignore_infrastructure_by_name():
+    class ExampleRepository:
+        pass
+
+    calls = []
+
+    @cached()
+    def calculate(repository):
+        calls.append(repository)
+        return len(calls)
+
+    first, second = ExampleRepository(), ExampleRepository()
+    assert calculate(first) == 1
+    assert calculate(second) == 2
+    assert first.__dict__ == second.__dict__ == {}
+
+
 def test_cache_validates_capacity_and_ttl():
     with pytest.raises(ValueError, match="maxsize"):
         TTLCache(maxsize=0)
@@ -98,8 +129,7 @@ def test_nested_cached_calls_do_not_deadlock_on_lock_stripe_collision(monkeypatc
     import openmarkets.core.cache as cache_module
 
     get_global_cache().clear()
-    lock_type = type(cache_module._SINGLE_FLIGHT_LOCKS[0])
-    monkeypatch.setattr(cache_module, "_SINGLE_FLIGHT_LOCKS", (lock_type(),))
+    monkeypatch.setattr(cache_module, "hash", lambda key: 0, raising=False)
 
     @cached(ttl=10, key_prefix="nested-cache-inner")
     def inner(value: int) -> int:
@@ -116,3 +146,25 @@ def test_nested_cached_calls_do_not_deadlock_on_lock_stripe_collision(monkeypatc
 
     assert not worker.is_alive(), "same-stripe nested cache call deadlocked"
     assert result == [9]
+
+
+def test_failed_computation_releases_coordination_and_is_not_cached():
+    cache = TTLCache()
+    compute = Mock(side_effect=[ValueError("failed"), {"values": [1]}])
+    with pytest.raises(ValueError, match="failed"):
+        cache.get_or_compute("key", compute)
+    assert len(cache) == 0
+    assert cache.get_or_compute("key", compute) == {"values": [1]}
+    fetched = cache.get_or_compute("key", compute)
+    fetched["values"].append(2)
+    assert cache.get_or_compute("key", compute) == {"values": [1]}
+    assert compute.call_count == 2
+
+
+def test_none_results_remain_uncached():
+    cache = TTLCache()
+    compute = Mock(return_value=None)
+    assert cache.get_or_compute("key", compute) is None
+    assert cache.get_or_compute("key", compute) is None
+    assert compute.call_count == 2
+    assert len(cache) == 0
