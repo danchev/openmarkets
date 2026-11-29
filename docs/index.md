@@ -1,17 +1,22 @@
 # OpenMarkets
 
-OpenMarkets is a Model Context Protocol server exposing normalized financial-market data and quantitative analytics through 127 tools.
+OpenMarkets is a Model Context Protocol server exposing normalized financial-market data and quantitative analytics through 125 tools.
 
 ## Install and run
 
 ```bash
-uvx openmarkets@latest
+uvx --from 'openmarkets@latest' openmarkets
 ```
+
+The default `overview` profile exposes 12 curated tools. All providers are
+included in the installation. Select published tools
+with `--profile`, `--modules`, or `--providers`. See [installation](installation.md)
+for the provider and module catalog.
 
 For Streamable HTTP:
 
 ```bash
-uvx openmarkets@latest \
+uvx --from 'openmarkets@latest' openmarkets \
   --transport http \
   --host 0.0.0.0 \
   --port 8000 \
@@ -26,19 +31,20 @@ For horizontally scaled deployments, set `OPENMARKETS_REQUEST_STATE_KEYS` to a c
 
 ## Tool profiles
 
-| Profile | Scope |
-|---|---|
-| `full` | All 127 tools |
-| `minimal` | 36 stock, financial, analyst, and screener tools |
-| `equities` | Equity research, holdings, options, portfolio, screener, and SEC tools |
-| `quant` | Cross-asset market data and portfolio analytics |
-| `macro` | Commodities, rates, FX, markets, sectors, and macroeconomics |
-| Domain profiles | `commodities`, `forex`, `crypto`, `fixed_income`, `macroeconomics`, `sec`, `portfolio` |
+| Profile | Tools | Scope |
+| --- | ---: | --- |
+| `overview` (default) | 12 | Asset summaries, fundamentals, news, screening, markets and rates |
+| `research` | 12 | Company research, estimates, ownership, filings and peers |
+| `trading` | 12 | Price action, technical indicators and options |
+| `portfolio` | 9 | Portfolio risk, allocation, factors and backtesting |
+| `macro` | 28 | Economy, rates, FX, commodities and markets |
+| `full` | 125 | Every tool |
+| Module names | Varies | Complete specialist modules listed in [installation](installation.md) |
 
 Select a profile with `--profile`, for example:
 
 ```bash
-uvx openmarkets@latest --profile portfolio
+uvx --from 'openmarkets@latest' openmarkets --profile portfolio
 ```
 
 ## API contract
@@ -46,7 +52,7 @@ uvx openmarkets@latest --profile portfolio
 Generate the exact MCP input and output schemas from the installed version:
 
 ```bash
-uv run openmarkets --export-schema openmarkets-tools.json
+uv run openmarkets --profile full --export-schema openmarkets-tools.json
 ```
 
 See the [API reference](api.md) for transport and schema details.
