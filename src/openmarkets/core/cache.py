@@ -8,9 +8,15 @@ from __future__ import annotations
 
 import copy
 import functools
+import inspect
+import math
 import threading
 import time
 import uuid
+import weakref
+from collections.abc import Mapping
+from datetime import date
+from enum import Enum
 from typing import Any, Callable, ParamSpec, TypeVar, cast
 
 _P = ParamSpec("_P")
@@ -21,7 +27,7 @@ class TTLCache:
     """Thread-safe in-memory cache with time-to-live expiration."""
 
     def __init__(self, default_ttl: float = 300.0, maxsize: int = 1024) -> None:
-        if default_ttl <= 0:
+        if not math.isfinite(default_ttl) or default_ttl <= 0:
             raise ValueError("default_ttl must be greater than zero")
         if maxsize <= 0:
             raise ValueError("maxsize must be greater than zero")
@@ -29,6 +35,24 @@ class TTLCache:
         self._maxsize = maxsize
         self._cache: dict[str, tuple[Any, float]] = {}
         self._lock = threading.RLock()
+        # Reentrant stripes bound coordination memory and permit nested cached
+        # calls on the same thread. Unrelated caches never share these locks.
+        self._single_flight_locks = tuple(threading.RLock() for _ in range(64))
+
+    def get_or_compute(self, key: str, compute: Callable[[], _R], ttl: float | None = None) -> _R:
+        """Coalesce concurrent misses within this cache; failures and None are not cached."""
+        value = self.get(key)
+        if value is not None:
+            return value
+        stripe = self._single_flight_locks[hash(key) % len(self._single_flight_locks)]
+        with stripe:
+            value = self.get(key)
+            if value is not None:
+                return value
+            result = compute()
+            if result is not None:
+                self.set(key, result, ttl=ttl)
+            return result
 
     def get(self, key: str) -> Any | None:
         """Retrieve a value from the cache if present and not expired."""
@@ -44,7 +68,7 @@ class TTLCache:
     def set(self, key: str, value: Any, ttl: float | None = None) -> None:
         """Store a value in the cache with a specified TTL."""
         ttl_seconds = ttl if ttl is not None else self._default_ttl
-        if ttl_seconds <= 0:
+        if not math.isfinite(ttl_seconds) or ttl_seconds <= 0:
             raise ValueError("ttl must be greater than zero")
         expires_at = time.monotonic() + ttl_seconds
         with self._lock:
@@ -73,11 +97,8 @@ class TTLCache:
 
 
 _GLOBAL_CACHE = TTLCache(default_ttl=300.0)
-# A cached function may legitimately call another cached function. A stripe
-# collision in that nested path must not deadlock the calling thread.
-_SINGLE_FLIGHT_LOCKS = tuple(threading.RLock() for _ in range(64))
-_INSTANCE_ID_ATTR = "__openmarkets_cache_instance_id__"
-_INSTANCE_ID_LOCK = threading.Lock()
+_INSTANCE_TOKENS: dict[int, tuple[weakref.ReferenceType[Any], str]] = {}
+_INSTANCE_ID_LOCK = threading.RLock()
 
 
 def get_global_cache() -> TTLCache:
@@ -85,57 +106,53 @@ def get_global_cache() -> TTLCache:
     return _GLOBAL_CACHE
 
 
-def _is_ignorable_arg(obj: Any) -> bool:
-    """Determine whether an argument should be excluded from cache key calculation.
-
-    Repositories and Sessions are excluded because they are infrastructure details
-    that should not affect cache keys. Service instances (self) are NOT excluded
-    to ensure different service instances have separate cache entries.
-
-    Session detection uses curl_cffi-specific attributes (impersonate, cookies)
-    rather than checking for repository attribute, which is too broad since
-    Service instances also have a repository attribute.
-    """
-    if obj is None:
-        return False
-    cls_name = type(obj).__name__
-    if cls_name.endswith(("Repository", "Session")):
-        return True
-    # Check for Session-specific attributes from curl_cffi
-    return hasattr(obj, "impersonate") or hasattr(obj, "cookies")
-
-
 def _cache_key_part(obj: Any) -> str:
-    """Return a stable cache-key representation for one non-infrastructure arg.
+    """Canonical value identity; opaque owners get external weak identity tokens.
 
-    ``repr(object)`` commonly embeds a memory address. Addresses can be reused
-    after an object is collected, which lets a new service instance inherit a
-    stale result from the old instance. Service-like objects receive a UUID
-    stored on the instance; immutable/value arguments continue to use repr.
+    No class-name heuristics or mutations of application objects participate in
+    the key. Weak references prevent retained owners and recycled-address hits.
     """
-    if hasattr(obj, "__dict__"):
-        token = getattr(obj, _INSTANCE_ID_ATTR, None)
-        if token is None:
+    if isinstance(obj, Enum):
+        return _cache_key_part(obj.value)
+    if obj is None or isinstance(obj, (str, bytes, int, float, bool)):
+        return repr(obj)
+    if isinstance(obj, date):
+        return f"{type(obj).__name__}:{obj.isoformat()}"
+    if isinstance(obj, Mapping):
+        return repr(sorted((_cache_key_part(k), _cache_key_part(v)) for k, v in obj.items()))
+    if isinstance(obj, (list, tuple)):
+        return f"{type(obj).__name__}:" + repr([_cache_key_part(v) for v in obj])
+    identity = id(obj)
+    with _INSTANCE_ID_LOCK:
+        existing = _INSTANCE_TOKENS.get(identity)
+        if existing is not None and existing[0]() is obj:
+            return existing[1]
+        token = uuid.uuid4().hex
+
+        def remove(_reference):
             with _INSTANCE_ID_LOCK:
-                token = getattr(obj, _INSTANCE_ID_ATTR, None)
-                if token is None:
-                    token = uuid.uuid4().hex
-                    try:
-                        setattr(obj, _INSTANCE_ID_ATTR, token)
-                    except (AttributeError, TypeError):
-                        # A non-mutable object cannot carry a token; retain its
-                        # normal repr as the least surprising fallback.
-                        return repr(obj)
-        return f"{type(obj).__module__}.{type(obj).__qualname__}#{token}"
-    return repr(obj)
+                _INSTANCE_TOKENS.pop(identity, None)
+
+        try:
+            reference = weakref.ref(obj, remove)
+        except TypeError as exc:
+            raise TypeError(f"Unsupported cache argument type: {type(obj).__name__}") from exc
+        _INSTANCE_TOKENS[identity] = (reference, token)
+        return token
 
 
-def cached(ttl: float = 300.0, key_prefix: str = "") -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
+def cached(
+    ttl: float = 300.0,
+    key_prefix: str = "",
+    *,
+    cache_for: Callable[[Any], TTLCache] | None = None,
+) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
     """Decorator to cache function results with a time-to-live.
 
     Args:
         ttl: Time-to-live in seconds.
         key_prefix: Optional prefix for the cache key.
+        cache_for: Explicit cache selector for a method owner (first argument).
 
     Returns:
         Decorated function.
@@ -145,29 +162,18 @@ def cached(ttl: float = 300.0, key_prefix: str = "") -> Callable[[Callable[_P, _
         module = getattr(func, "__module__", type(func).__module__)
         qualified_name = getattr(func, "__qualname__", type(func).__qualname__)
         prefix = key_prefix or f"{module}.{qualified_name}"
+        signature = inspect.signature(func)
 
         @functools.wraps(func)
         def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-            cache_args = [_cache_key_part(a) for a in args if not _is_ignorable_arg(a)]
-            cache_kwargs = {k: repr(v) for k, v in kwargs.items() if k != "session"}
-            cache_key = f"{prefix}:{cache_args}:{sorted(cache_kwargs.items())}"
-
-            cache = get_global_cache()
-            cached_val = cache.get(cache_key)
-            if cached_val is not None:
-                return cached_val
-
-            # A fixed lock stripe prevents same-key cache stampedes without
-            # allowing a per-key lock dictionary to grow without bound.
-            flight_lock = _SINGLE_FLIGHT_LOCKS[hash(cache_key) % len(_SINGLE_FLIGHT_LOCKS)]
-            with flight_lock:
-                cached_val = cache.get(cache_key)
-                if cached_val is not None:
-                    return cached_val
-                result = func(*args, **kwargs)
-                if result is not None:
-                    cache.set(cache_key, result, ttl=ttl)
-                return result
+            arguments = signature.bind(*args, **kwargs)
+            arguments.apply_defaults()
+            cache_key = f"{prefix}:" + repr(
+                [(name, _cache_key_part(value)) for name, value in arguments.arguments.items()]
+            )
+            owner = arguments.arguments[next(iter(signature.parameters))] if cache_for is not None else None
+            cache = cache_for(owner) if cache_for is not None else get_global_cache()
+            return cache.get_or_compute(cache_key, lambda: func(*args, **kwargs), ttl=ttl)
 
         return cast(Callable[_P, _R], wrapper)
 

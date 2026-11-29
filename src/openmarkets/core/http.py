@@ -1,17 +1,13 @@
-"""Shared HTTP session management.
+"""Compatibility HTTP session for direct Python callers.
 
-Provides a single lazily-created ``curl_cffi`` session shared by all
-services, together with deterministic cleanup.
-
-Each service previously created its own session in its constructor, and
-because the services are module-level singletons those sessions were built
-at import time and never closed - nine live connection pools per process,
-leaked on shutdown. A single shared session also keeps connection reuse
-effective instead of splitting it across nine pools.
+Servers own independent lazy sessions through ProviderRuntime. Standalone
+adapters without an injected transport use this process-wide fallback, which is
+closed at interpreter shutdown. Server construction never reconfigures it.
 """
 
 import atexit
 import logging
+import sys
 import threading
 
 from curl_cffi.requests import Session
@@ -79,7 +75,9 @@ def _close_yfinance_caches() -> None:
     lookup so an upstream refactor cannot break application shutdown.
     """
     try:
-        from yfinance import cache as yfinance_cache
+        yfinance_cache = sys.modules.get("yfinance.cache")
+        if yfinance_cache is None:
+            return
 
         for manager_name in ("_TzDBManager", "_CookieDBManager", "_ISINDBManager"):
             manager = getattr(yfinance_cache, manager_name, None)
@@ -148,6 +146,9 @@ def retry_with_backoff(
                 try:
                     return func(*args, **kwargs)
                 except retry_exceptions as exc:
+                    status = getattr(getattr(exc, "response", None), "status_code", None)
+                    if isinstance(status, int) and 400 <= status < 500 and status not in (408, 429):
+                        raise  # A permanent HTTP rejection cannot improve with backoff.
                     last_exc = exc
                     if attempt == retries - 1:
                         break

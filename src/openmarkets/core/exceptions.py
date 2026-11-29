@@ -46,3 +46,7 @@ class ProviderContractError(APIError):
     """Raised when an upstream provider returns an unexpected data shape."""
 
     pass
+
+
+class ProviderUnavailableError(APIError):
+    """An upstream transport, throttling, or server failure; retry may succeed."""
