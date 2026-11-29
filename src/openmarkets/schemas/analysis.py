@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from openmarkets.schemas.common import optional_datetime
+
 
 class AnalystRecommendation(BaseModel):
     """Analyst recommendation summary for a given period."""
@@ -27,13 +29,8 @@ class AnalystRecommendationChange(BaseModel):
     @field_validator("date", mode="before")
     @classmethod
     def convert_date(cls, v):
-        """Convert date field from string to datetime, or pass through if already datetime/None."""
-        if v is None or isinstance(v, datetime):
-            return v
-        try:
-            return datetime.strptime(v, "%Y-%m-%d")
-        except Exception:
-            return None
+        """Preserve absence and validate ISO/UTC epoch dates."""
+        return optional_datetime(v)
 
 
 class RevenueEstimate(BaseModel):
@@ -53,16 +50,18 @@ class RevenueEstimate(BaseModel):
 
 
 class EarningsEstimate(BaseModel):
-    """Schema for ticker revenue estimates data."""
+    """Analyst earnings-per-share estimates for a reporting period."""
 
     period: str | None = Field(None, description="Estimate period.", alias="period")
-    avg: float | None = Field(None, description="Average revenue estimate.", alias="avg")
-    low: float | None = Field(None, description="Low revenue estimate.", alias="low")
-    high: float | None = Field(None, description="High revenue estimate.", alias="high")
+    avg: float | None = Field(None, description="Average earnings-per-share estimate.", alias="avg")
+    low: float | None = Field(None, description="Low earnings-per-share estimate.", alias="low")
+    high: float | None = Field(None, description="High earnings-per-share estimate.", alias="high")
     number_of_analysts: int | None = Field(
         None, description="Number of analysts providing estimates.", alias="numberOfAnalysts"
     )
-    year_ago_eps: float | None = Field(None, description="Revenue from the same period last year.", alias="yearAgoEps")
+    year_ago_eps: float | None = Field(
+        None, description="Earnings per share for the same period last year.", alias="yearAgoEps"
+    )
     growth: float | None = Field(None, description="Estimated growth percentage.", alias="growth")
 
 

@@ -1,7 +1,8 @@
 from datetime import date, datetime
 
-import pandas as pd
 from pydantic import BaseModel, Field, field_validator
+
+from openmarkets.schemas.common import optional_datetime
 
 
 class FinancialCalendar(BaseModel):
@@ -20,9 +21,7 @@ class FinancialCalendar(BaseModel):
     @field_validator("dividend_date", "ex_dividend_date", mode="before")
     @classmethod
     def coerce_date_to_timestamp(cls, v):
-        """Coerce date fields to pd.Timestamp."""
-        if not isinstance(v, date):
-            return datetime.fromisoformat(v)
+        """Preserve absent dates; let Pydantic validate ISO dates and datetimes."""
         return v
 
     model_config = {"arbitrary_types_allowed": True, "populate_by_name": True}
@@ -510,20 +509,8 @@ class EPSHistoryEntry(BaseModel):
     @field_validator("earnings_date", mode="before")
     @classmethod
     def coerce_date_to_timestamp(cls, v):
-        """Coerce date fields to datetime."""
-        if isinstance(v, pd.Timestamp):
-            return v.to_pydatetime()
-        if isinstance(v, datetime):
-            return v
-        if isinstance(v, date):
-            # Convert date to datetime
-            return datetime.combine(v, datetime.min.time())
-        if isinstance(v, str):
-            try:
-                return datetime.fromisoformat(v)
-            except Exception:
-                return None
-        return v
+        """Preserve absence and validate ISO/UTC epoch dates."""
+        return optional_datetime(v)
 
 
 class FullFinancials(BaseModel):

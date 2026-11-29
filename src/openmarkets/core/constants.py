@@ -1,8 +1,23 @@
-"""
-Domain constants for crypto module (DDD domain layer).
-"""
+"""Configured market, sector, industry, and cryptocurrency catalogs."""
 
-# Top cryptocurrencies by market cap (approximate list)
+from enum import StrEnum
+
+
+class SectorEnum(StrEnum):
+    TECHNOLOGY = "technology"
+    HEALTHCARE = "healthcare"
+    FINANCIAL_SERVICES = "financial-services"
+    INDUSTRIALS = "industrials"
+    ENERGY = "energy"
+    UTILITIES = "utilities"
+    REAL_ESTATE = "real-estate"
+    COMMUNICATION_SERVICES = "communication-services"
+    CONSUMER_DEFENSIVE = "consumer-defensive"
+    CONSUMER_CYCLICAL = "consumer-cyclical"
+    BASIC_MATERIALS = "basic-materials"
+
+
+# Configured cryptocurrency watchlist; this is not a live market-cap ranking.
 TOP_CRYPTO_TICKERS = [
     "BTC-USD",
     "ETH-USD",
@@ -50,21 +65,21 @@ MARKETS = [
 ]
 
 SECTORS = [
-    "technology",
-    "healthcare",
-    "financial-services",
-    "consumer-cyclical",
-    "communication-services",
-    "industrials",
-    "consumer-defensive",
-    "energy",
-    "utilities",
-    "real-estate",
-    "basic-materials",
+    SectorEnum.TECHNOLOGY.value,
+    SectorEnum.HEALTHCARE.value,
+    SectorEnum.FINANCIAL_SERVICES.value,
+    SectorEnum.CONSUMER_CYCLICAL.value,
+    SectorEnum.COMMUNICATION_SERVICES.value,
+    SectorEnum.INDUSTRIALS.value,
+    SectorEnum.CONSUMER_DEFENSIVE.value,
+    SectorEnum.ENERGY.value,
+    SectorEnum.UTILITIES.value,
+    SectorEnum.REAL_ESTATE.value,
+    SectorEnum.BASIC_MATERIALS.value,
 ]
 
 SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
-    "basic-materials": [
+    SectorEnum.BASIC_MATERIALS.value: [
         "agricultural-inputs",
         "aluminum",
         "building-materials",
@@ -80,7 +95,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "specialty-chemicals",
         "steel",
     ],
-    "communication-services": [
+    SectorEnum.COMMUNICATION_SERVICES.value: [
         "advertising-agencies",
         "broadcasting",
         "electronic-gaming-multimedia",
@@ -89,7 +104,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "publishing",
         "telecom-services",
     ],
-    "consumer-cyclical": [
+    SectorEnum.CONSUMER_CYCLICAL.value: [
         "apparel-manufacturing",
         "apparel-retail",
         "auto-manufacturers",
@@ -114,7 +129,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "textile-manufacturing",
         "travel-services",
     ],
-    "consumer-defensive": [
+    SectorEnum.CONSUMER_DEFENSIVE.value: [
         "beverages-brewers",
         "beverages-non-alcoholic",
         "beverages-wineries-distilleries",
@@ -128,7 +143,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "packaged-foods",
         "tobacco",
     ],
-    "energy": [
+    SectorEnum.ENERGY.value: [
         "oil-gas-drilling",
         "oil-gas-e-p",
         "oil-gas-equipment-services",
@@ -138,7 +153,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "thermal-coal",
         "uranium",
     ],
-    "financial-services": [
+    SectorEnum.FINANCIAL_SERVICES.value: [
         "asset-management",
         "banks-diversified",
         "banks-regional",
@@ -155,7 +170,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "mortgage-finance",
         "shell-companies",
     ],
-    "healthcare": [
+    SectorEnum.HEALTHCARE.value: [
         "biotechnology",
         "diagnostics-research",
         "drug-manufacturers-general",
@@ -168,7 +183,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "medical-instruments-supplies",
         "pharmaceutical-retailers",
     ],
-    "industrials": [
+    SectorEnum.INDUSTRIALS.value: [
         "aerospace-defense",
         "airlines",
         "airports-air-services",
@@ -195,7 +210,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "trucking",
         "waste-management",
     ],
-    "real-estate": [
+    SectorEnum.REAL_ESTATE.value: [
         "real-estate-development",
         "real-estate-diversified",
         "real-estate-services",
@@ -209,7 +224,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "reit-retail",
         "reit-specialty",
     ],
-    "technology": [
+    SectorEnum.TECHNOLOGY.value: [
         "communication-equipment",
         "computer-hardware",
         "consumer-electronics",
@@ -223,7 +238,7 @@ SECTOR_INDUSTRY_MAPPING: dict[str, list[str]] = {
         "software-infrastructure",
         "solar",
     ],
-    "utilities": [
+    SectorEnum.UTILITIES.value: [
         "utilities-diversified",
         "utilities-independent-power-producers",
         "utilities-regulated-electric",

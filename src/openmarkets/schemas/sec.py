@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from openmarkets.schemas.common import FiniteReportedNumber, ISOCalendarDate
+
 
 class SECCIKLookupResult(BaseModel):
     """Result of an SEC company CIK search query."""
@@ -64,12 +66,15 @@ class SECXBRLFactObservation(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    end: str = Field(..., description="Accounting period end date (YYYY-MM-DD)")
-    val: float | int = Field(..., description="Reported financial value in currency or shares")
+    end: ISOCalendarDate = Field(..., description="Accounting period end date (YYYY-MM-DD)")
+    start: ISOCalendarDate | None = Field(
+        None, description="Accounting period start date for duration facts; absent for instant facts"
+    )
+    val: FiniteReportedNumber = Field(..., description="Finite reported financial value in currency or shares")
     fy: int | None = Field(None, description="Fiscal year (e.g. 2026)")
     fp: str | None = Field(None, description="Fiscal period (e.g. 'Q1', 'Q2', 'Q3', 'FY')")
     form: str | None = Field(None, description="SEC Form containing this fact (e.g. '10-K', '10-Q')")
-    filed: str | None = Field(None, description="Date filed with the SEC")
+    filed: ISOCalendarDate | None = Field(None, description="Date filed with the SEC (YYYY-MM-DD)")
     frame: str | None = Field(None, description="Standardized CY/CQ reporting frame (e.g. 'CY2026Q2')")
     accn: str | None = Field(None, description="Accession number of filing")
 
@@ -87,6 +92,10 @@ class SECXBRLConceptTimeseries(BaseModel):
     unit: str = Field("USD", description="Measurement unit (e.g. 'USD', 'shares')")
     latest_value: float | int | None = Field(None, description="Most recent reported value")
     latest_period: str | None = Field(None, description="Period end date for latest value")
+    selection_policy: str = Field(
+        default="period end, filing date, period start, accession descending",
+        description="Ordering used for latest_value; duration and instant facts remain distinguishable in observations",
+    )
     observations: list[SECXBRLFactObservation] = Field(default_factory=list, description="Historical observations")
 
 
