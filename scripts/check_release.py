@@ -9,9 +9,9 @@ from zipfile import ZipFile
 
 
 def check(root: Path, tag: str | None = None, wheel: Path | None = None) -> None:
-    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     version = project["version"]
-    registry = json.loads((root / "server.json").read_text())
+    registry = json.loads((root / "server.json").read_text(encoding="utf-8"))
     if registry["version"] != version:
         raise ValueError("Registry version differs from project version")
     packages = registry["packages"]
@@ -21,17 +21,17 @@ def check(root: Path, tag: str | None = None, wheel: Path | None = None) -> None
     if any(p.get("runtimeHint") != "uvx" or p.get("runtimeArguments") != [full_install] for p in packages):
         raise ValueError("Registry launcher must install the matching package version")
     marker = f"<!-- mcp-name: {registry['name']} -->"
-    if marker not in (root / "README.md").read_text():
+    if marker not in (root / "README.md").read_text(encoding="utf-8"):
         raise ValueError("README is missing the MCP Registry ownership marker")
-    marketplace = json.loads((root / ".claude-plugin/marketplace.json").read_text())
+    marketplace = json.loads((root / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
     for entry in marketplace["plugins"]:
         plugin_root = (root / entry["source"]).resolve()
         if not plugin_root.is_relative_to(root.resolve()):
             raise ValueError("Plugin source must stay inside the repository")
-        plugin = json.loads((plugin_root / ".claude-plugin/plugin.json").read_text())
+        plugin = json.loads((plugin_root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
         if (entry["name"], entry["version"]) != (plugin["name"], plugin["version"]):
             raise ValueError("Marketplace and plugin name/version differ")
-        config = json.loads((plugin_root / ".mcp.json").read_text())["mcpServers"]["openmarkets"]
+        config = json.loads((plugin_root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["openmarkets"]
         if config["command"] != "uvx" or config["args"] != ["--from", "openmarkets@latest", "openmarkets"]:
             raise ValueError("Plugin launcher differs from the supported installation command")
     if tag is not None and tag not in (version, f"v{version}"):
