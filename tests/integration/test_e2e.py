@@ -99,17 +99,24 @@ async def test_server_starts_and_lists_resources(mcp_server_params: StdioServerP
                 assert isinstance(result.completion.values, list)
 
 
-async def test_default_stdio_catalog_is_the_curated_overview():
+@pytest.mark.parametrize("profile", [None, "overview"])
+async def test_stdio_default_preserves_full_catalog_and_overview_remains_opt_in(profile):
     import json
     import sys
     from pathlib import Path
 
-    expected = json.loads((Path(__file__).parents[1] / "fixtures/tool_profiles.json").read_text())["overview"]
-    parameters = StdioServerParameters(command=sys.executable, args=["-m", "openmarkets", "--transport", "stdio"])
+    providers = json.loads((Path(__file__).parents[1] / "fixtures/tool_providers.json").read_text())
+    expected = {name for names in providers.values() for name in names}
+    arguments = ["-m", "openmarkets", "--transport", "stdio"]
+    if profile is not None:
+        expected = json.loads((Path(__file__).parents[1] / "fixtures/tool_profiles.json").read_text())[profile]
+        arguments += ["--profile", profile]
+    parameters = StdioServerParameters(command=sys.executable, args=arguments)
     async with stdio_client(parameters) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == set(expected)
-            excluded = await session.call_tool("get_info", {"ticker": "AAPL"})
-            assert excluded.is_error
+            if profile == "overview":
+                excluded = await session.call_tool("get_info", {"ticker": "AAPL"})
+                assert excluded.is_error

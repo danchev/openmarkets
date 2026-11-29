@@ -6,7 +6,7 @@ OpenMarkets publishes 125 MCP tools in the `full` profile. The installed server 
 uv run openmarkets --profile full --export-schema openmarkets-tools.json
 ```
 
-Without `--profile`, schema export describes the 12-tool `overview` default.
+Without `--profile`, schema export describes the 125-tool `full` default.
 Use another profile to export a workflow or complete specialist module:
 
 ```bash

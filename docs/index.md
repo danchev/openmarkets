@@ -8,7 +8,7 @@ OpenMarkets is a Model Context Protocol server exposing normalized financial-mar
 uvx --from 'openmarkets@latest' openmarkets
 ```
 
-The default `overview` profile exposes 12 curated tools. All providers are
+The default `full` profile exposes all 125 tools. Use `--profile overview` for 12 curated tools. All providers are
 included in the installation. Select published tools
 with `--profile`, `--modules`, or `--providers`. See [installation](installation.md)
 for the provider and module catalog.
@@ -33,12 +33,12 @@ For horizontally scaled deployments, set `OPENMARKETS_REQUEST_STATE_KEYS` to a c
 
 | Profile | Tools | Scope |
 | --- | ---: | --- |
-| `overview` (default) | 12 | Asset summaries, fundamentals, news, screening, markets and rates |
+| `overview` | 12 | Asset summaries, fundamentals, news, screening, markets and rates |
 | `research` | 12 | Company research, estimates, ownership, filings and peers |
 | `trading` | 12 | Price action, technical indicators and options |
 | `portfolio` | 9 | Portfolio risk, allocation, factors and backtesting |
 | `macro` | 28 | Economy, rates, FX, commodities and markets |
-| `full` | 125 | Every tool |
+| `full` (default) | 125 | Every tool |
 | Module names | Varies | Complete specialist modules listed in [installation](installation.md) |
 
 Select a profile with `--profile`, for example:

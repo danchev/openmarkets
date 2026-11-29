@@ -4,11 +4,11 @@ Yahoo and all other providers are included in the default installation. Use
 runtime options to select the tools you publish; all provider dependencies are installed together.
 
 ```bash
-# Default overview: 12 curated tools.
+# Default full catalog: 125 tools.
 uvx --from 'openmarkets@latest' openmarkets
 
-# Publish all 125 tools.
-uvx --from 'openmarkets@latest' openmarkets --profile full
+# Opt into the 12-tool curated overview.
+uvx --from 'openmarkets@latest' openmarkets --profile overview
 
 # Publish SEC filings only.
 uvx --from 'openmarkets@latest' openmarkets --profile sec
@@ -75,12 +75,12 @@ include their complete specialist modules:
 
 | Profile | Tools | Workflow |
 | --- | ---: | --- |
-| `overview` (default) | 12 | Asset summaries, news, fundamentals, screening, markets and rates |
+| `overview` | 12 | Asset summaries, news, fundamentals, screening, markets and rates |
 | `research` | 12 | Company fundamentals, estimates, ownership, filings and sector peers |
 | `trading` | 12 | Historical/intraday prices, technical indicators and options analytics |
 | `portfolio` | 9 | Portfolio risk, allocation, correlation, factors and backtesting |
 | `macro` | 28 | Macroeconomics, fixed income, forex, commodities and markets |
-| `full` | 125 | Every module and tool |
+| `full` (default) | 125 | Every module and tool |
 
 The previous profile names remain accepted: `minimal` aliases `overview`,
 `equities` aliases `research`, and `quant` aliases `portfolio`. These now expose
@@ -139,7 +139,7 @@ but does not remove their installed dependencies.
 
 ## Context usage
 
-The default overview avoids detailed statement schemas, raw option chains, and
+The opt-in overview profile avoids detailed statement schemas, raw option chains, and
 large aggregate reports. Workflow definitions are checked against catalog-size
 budgets. Actual model context depends on how the MCP client handles descriptions,
 input schemas, output schemas, and tool discovery; catalog size is not a token
@@ -149,4 +149,4 @@ separately. Use short historical periods and bounded result counts where availab
 Profiles are selected at startup. Change the launch arguments or environment and
 restart/reconnect to change the exposed tools. Provider filtering only narrows the
 selected profile: use `--profile full --providers wsj` for WSJ-backed tools, or
-`--profile sec` for SEC tools (the default overview contains no SEC tools).
+`--profile sec` for SEC tools (the overview profile contains no SEC tools).

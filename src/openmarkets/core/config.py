@@ -114,7 +114,7 @@ class Settings(BaseSettings):
     )
     profile: str = Field(
         DEFAULT_PROFILE,
-        description="Workflow: overview (default), research, trading, portfolio, macro; full for all tools, or any module name.",
+        description="Workflow: full (default, all tools), overview, research, trading, portfolio, macro, or any module name.",
     )
 
     modules: str = Field("", description="Comma-separated modules to expose, overriding the profile's module list.")

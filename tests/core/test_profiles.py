@@ -81,8 +81,8 @@ def test_explicit_modules_replace_workflow_allowlists():
 
 
 @pytest.mark.asyncio
-async def test_default_dispatch_excludes_full_detail_and_specialist_tools():
-    server = create_mcp(Settings())
+async def test_overview_dispatch_excludes_full_detail_and_specialist_tools():
+    server = create_mcp(Settings(profile="overview"))
     async with Client(server) as client:
         assert {tool.name for tool in (await client.list_tools()).tools} == set(CONTRACT["overview"])
         for name in ("get_info", "get_full_financials", "get_option_chain", "get_sec_recent_filings"):
@@ -111,7 +111,7 @@ def test_unknown_profile_tools_fail_before_any_publication(monkeypatch):
     register = Mock()
     monkeypatch.setattr("openmarkets.services.stock.StockService.register_tool_methods", register)
     with pytest.raises(RuntimeError, match="registration failed") as caught:
-        create_mcp(Settings())
+        create_mcp(Settings(profile="overview"))
     assert "typo" in str(caught.value.__cause__)
     register.assert_not_called()
 
@@ -166,3 +166,10 @@ def test_unknown_provider_override_is_rejected_before_publication(monkeypatch):
         create_mcp(Settings(profile="stock"))
     assert "typo" in str(caught.value.__cause__)
     register.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_default_dispatch_preserves_the_full_catalog():
+    server = create_mcp(Settings())
+    async with Client(server) as client:
+        assert {tool.name for tool in (await client.list_tools()).tools} == set(CAPABILITIES)
