@@ -2,11 +2,12 @@
 
 from typing import Any, Protocol
 
-from curl_cffi.requests import Session
-
 from openmarkets.core.exceptions import ProviderContractError
+from openmarkets.core.provider import ProviderAdapter, decode_model, provider_operation
 from openmarkets.core.sec import (
     build_sec_doc_url,
+    decode_sec_concept,
+    decode_sec_gaap_facts,
     fetch_sec_company_facts,
     fetch_sec_concept,
     fetch_sec_submissions,
@@ -20,7 +21,6 @@ from openmarkets.schemas.sec import (
     SECFilingItem,
     SECXBRLCompanyFactsSummary,
     SECXBRLConceptTimeseries,
-    SECXBRLFactObservation,
 )
 
 # Common GAAP concept aliases to support intuitive financial analysis queries
@@ -65,62 +65,59 @@ GAAP_CONCEPT_ALIASES: dict[str, list[str]] = {
 class SECRepository(Protocol):
     """Protocol defining the SEC EDGAR repository interface."""
 
-    def get_company_profile(self, ticker: str, session: Session | None = None) -> SECCompanyProfile: ...
+    def get_company_profile(self, ticker: str) -> SECCompanyProfile: ...
 
     def get_recent_filings(
         self,
         ticker: str,
         form_type: str | None = None,
         limit: int = 20,
-        session: Session | None = None,
     ) -> list[SECFilingItem]: ...
 
-    def get_10k_annual_filings(
-        self, ticker: str, limit: int = 5, session: Session | None = None
-    ) -> list[SECFilingItem]: ...
+    def get_10k_annual_filings(self, ticker: str, limit: int = 5) -> list[SECFilingItem]: ...
 
-    def get_10q_quarterly_filings(
-        self, ticker: str, limit: int = 8, session: Session | None = None
-    ) -> list[SECFilingItem]: ...
+    def get_10q_quarterly_filings(self, ticker: str, limit: int = 8) -> list[SECFilingItem]: ...
 
-    def get_8k_material_events(
-        self, ticker: str, limit: int = 10, session: Session | None = None
-    ) -> list[SECFilingItem]: ...
+    def get_8k_material_events(self, ticker: str, limit: int = 10) -> list[SECFilingItem]: ...
 
-    def get_insider_form4_filings(
-        self, ticker: str, limit: int = 15, session: Session | None = None
-    ) -> list[SECFilingItem]: ...
+    def get_insider_form4_filings(self, ticker: str, limit: int = 15) -> list[SECFilingItem]: ...
 
-    def get_xbrl_facts_summary(self, ticker: str, session: Session | None = None) -> SECXBRLCompanyFactsSummary: ...
+    def get_xbrl_facts_summary(self, ticker: str) -> SECXBRLCompanyFactsSummary: ...
 
     def get_xbrl_concept_timeseries(
         self,
         ticker: str,
         concept: str = "Revenues",
         limit: int = 20,
-        session: Session | None = None,
     ) -> SECXBRLConceptTimeseries: ...
 
-    def search_cik(self, query: str, limit: int = 10, session: Session | None = None) -> list[SECCIKLookupResult]: ...
+    def search_cik(self, query: str, limit: int = 10) -> list[SECCIKLookupResult]: ...
 
 
-class SECEDGARRepository:
+class SECEDGARRepository(ProviderAdapter):
     """Concrete repository implementing SEC EDGAR data access."""
 
-    def get_company_profile(self, ticker: str, session: Session | None = None) -> SECCompanyProfile:
+    @provider_operation
+    def get_company_profile(self, ticker: str) -> SECCompanyProfile:
         """Fetch official SEC corporate registrant profile."""
+        session = self.session
         cik, _ = resolve_cik(ticker, session=session)
         sub = fetch_sec_submissions(cik, session=session)
 
         # Parse addresses
         biz_addr_data = sub.get("addresses", {}).get("business", {})
         biz_addr = (
-            SECAddress(
-                street1=biz_addr_data.get("street1"),
-                street2=biz_addr_data.get("street2"),
-                city=biz_addr_data.get("city"),
-                state_or_country=biz_addr_data.get("stateOrCountryDescription") or biz_addr_data.get("stateOrCountry"),
-                zip_code=biz_addr_data.get("zipCode"),
+            decode_model(
+                SECAddress,
+                {
+                    "street1": biz_addr_data.get("street1"),
+                    "street2": biz_addr_data.get("street2"),
+                    "city": biz_addr_data.get("city"),
+                    "state_or_country": biz_addr_data.get("stateOrCountryDescription")
+                    or biz_addr_data.get("stateOrCountry"),
+                    "zip_code": biz_addr_data.get("zipCode"),
+                },
+                "sec SECAddress",
             )
             if biz_addr_data
             else None
@@ -128,41 +125,50 @@ class SECEDGARRepository:
 
         mail_addr_data = sub.get("addresses", {}).get("mailing", {})
         mail_addr = (
-            SECAddress(
-                street1=mail_addr_data.get("street1"),
-                street2=mail_addr_data.get("street2"),
-                city=mail_addr_data.get("city"),
-                state_or_country=mail_addr_data.get("stateOrCountryDescription")
-                or mail_addr_data.get("stateOrCountry"),
-                zip_code=mail_addr_data.get("zipCode"),
+            decode_model(
+                SECAddress,
+                {
+                    "street1": mail_addr_data.get("street1"),
+                    "street2": mail_addr_data.get("street2"),
+                    "city": mail_addr_data.get("city"),
+                    "state_or_country": mail_addr_data.get("stateOrCountryDescription")
+                    or mail_addr_data.get("stateOrCountry"),
+                    "zip_code": mail_addr_data.get("zipCode"),
+                },
+                "sec SECAddress",
             )
             if mail_addr_data
             else None
         )
 
-        return SECCompanyProfile(
-            ticker=ticker.upper(),
-            cik=cik,
-            name=sub.get("name", ticker),
-            sic=sub.get("sic"),
-            sic_description=sub.get("sicDescription"),
-            fiscal_year_end=sub.get("fiscalYearEnd"),
-            state_of_incorporation=sub.get("stateOfIncorporationDescription") or sub.get("stateOfIncorporation"),
-            business_address=biz_addr,
-            mailing_address=mail_addr,
-            phone=sub.get("phone"),
-            website=sub.get("website"),
-            investor_website=sub.get("investorWebsite"),
+        return decode_model(
+            SECCompanyProfile,
+            {
+                "ticker": ticker.upper(),
+                "cik": cik,
+                "name": sub.get("name", ticker),
+                "sic": sub.get("sic"),
+                "sic_description": sub.get("sicDescription"),
+                "fiscal_year_end": sub.get("fiscalYearEnd"),
+                "state_of_incorporation": sub.get("stateOfIncorporationDescription") or sub.get("stateOfIncorporation"),
+                "business_address": biz_addr,
+                "mailing_address": mail_addr,
+                "phone": sub.get("phone"),
+                "website": sub.get("website"),
+                "investor_website": sub.get("investorWebsite"),
+            },
+            "sec SECCompanyProfile",
         )
 
+    @provider_operation
     def get_recent_filings(
         self,
         ticker: str,
         form_type: str | None = None,
         limit: int = 20,
-        session: Session | None = None,
     ) -> list[SECFilingItem]:
         """Fetch recent filings submitted by a company, optionally filtered by Form type."""
+        session = self.session
         if limit <= 0:
             raise ValueError("limit must be greater than zero")
         cik, _ = resolve_cik(ticker, session=session)
@@ -206,15 +212,19 @@ class SECEDGARRepository:
             doc_desc = primary_doc_descs[i] if i < len(primary_doc_descs) and primary_doc_descs[i] else None
 
             filings.append(
-                SECFilingItem(
-                    form=forms[i],
-                    filing_date=filing_dates[i],
-                    report_date=rep_date,
-                    accession_number=acc_num,
-                    primary_document=prim_doc,
-                    primary_doc_description=doc_desc,
-                    is_xbrl=is_xb,
-                    document_url=doc_url,
+                decode_model(
+                    SECFilingItem,
+                    {
+                        "form": forms[i],
+                        "filing_date": filing_dates[i],
+                        "report_date": rep_date,
+                        "accession_number": acc_num,
+                        "primary_document": prim_doc,
+                        "primary_doc_description": doc_desc,
+                        "is_xbrl": is_xb,
+                        "document_url": doc_url,
+                    },
+                    "sec SECFilingItem",
                 )
             )
             if len(filings) >= limit:
@@ -222,37 +232,35 @@ class SECEDGARRepository:
 
         return filings
 
-    def get_10k_annual_filings(
-        self, ticker: str, limit: int = 5, session: Session | None = None
-    ) -> list[SECFilingItem]:
+    @provider_operation
+    def get_10k_annual_filings(self, ticker: str, limit: int = 5) -> list[SECFilingItem]:
         """Retrieve recent Form 10-K annual report filings."""
-        return self.get_recent_filings(ticker=ticker, form_type="10-K", limit=limit, session=session)
+        return self.get_recent_filings(ticker=ticker, form_type="10-K", limit=limit)
 
-    def get_10q_quarterly_filings(
-        self, ticker: str, limit: int = 8, session: Session | None = None
-    ) -> list[SECFilingItem]:
+    @provider_operation
+    def get_10q_quarterly_filings(self, ticker: str, limit: int = 8) -> list[SECFilingItem]:
         """Retrieve recent Form 10-Q quarterly report filings."""
-        return self.get_recent_filings(ticker=ticker, form_type="10-Q", limit=limit, session=session)
+        return self.get_recent_filings(ticker=ticker, form_type="10-Q", limit=limit)
 
-    def get_8k_material_events(
-        self, ticker: str, limit: int = 10, session: Session | None = None
-    ) -> list[SECFilingItem]:
+    @provider_operation
+    def get_8k_material_events(self, ticker: str, limit: int = 10) -> list[SECFilingItem]:
         """Retrieve recent Form 8-K current report material events."""
-        return self.get_recent_filings(ticker=ticker, form_type="8-K", limit=limit, session=session)
+        return self.get_recent_filings(ticker=ticker, form_type="8-K", limit=limit)
 
-    def get_insider_form4_filings(
-        self, ticker: str, limit: int = 15, session: Session | None = None
-    ) -> list[SECFilingItem]:
+    @provider_operation
+    def get_insider_form4_filings(self, ticker: str, limit: int = 15) -> list[SECFilingItem]:
         """Retrieve recent Form 4 insider ownership and transaction filings."""
-        return self.get_recent_filings(ticker=ticker, form_type="4", limit=limit, session=session)
+        return self.get_recent_filings(ticker=ticker, form_type="4", limit=limit)
 
-    def get_xbrl_facts_summary(self, ticker: str, session: Session | None = None) -> SECXBRLCompanyFactsSummary:
+    @provider_operation
+    def get_xbrl_facts_summary(self, ticker: str) -> SECXBRLCompanyFactsSummary:
         """Fetch summary of interactive XBRL financial disclosure concepts filed by an entity."""
+        session = self.session
         cik, _ = resolve_cik(ticker, session=session)
         facts = fetch_sec_company_facts(cik, session=session)
 
+        us_gaap = decode_sec_gaap_facts(facts)
         entity_name = facts.get("entityName", ticker)
-        us_gaap = facts.get("facts", {}).get("us-gaap", {})
         concept_names = list(us_gaap.keys())
 
         # Check which key metrics exist
@@ -270,14 +278,15 @@ class SECEDGARRepository:
             key_metrics_available=key_metrics_found,
         )
 
+    @provider_operation
     def get_xbrl_concept_timeseries(
         self,
         ticker: str,
         concept: str = "Revenues",
         limit: int = 20,
-        session: Session | None = None,
     ) -> SECXBRLConceptTimeseries:
         """Fetch structured historical timeseries for a specific US-GAAP XBRL accounting concept."""
+        session = self.session
         if limit <= 0:
             raise ValueError("limit must be greater than zero")
         cik, _ = resolve_cik(ticker, session=session)
@@ -287,7 +296,7 @@ class SECEDGARRepository:
         candidates = GAAP_CONCEPT_ALIASES.get(alias_key, [concept.strip()])
 
         facts = fetch_sec_company_facts(cik, session=session)
-        us_gaap = facts.get("facts", {}).get("us-gaap", {})
+        us_gaap = decode_sec_gaap_facts(facts)
 
         selected_concept = None
         concept_data: dict[str, Any] = {}
@@ -297,45 +306,21 @@ class SECEDGARRepository:
                 concept_data = us_gaap[c]
                 break
 
-        if not selected_concept or not concept_data:
-            # Fallback to direct fetch_sec_concept
-            try:
-                direct = fetch_sec_concept(cik, concept=concept, session=session)
-                selected_concept = concept
-                concept_data = direct
-            except Exception:
-                selected_concept = concept
-                concept_data = {}
+        if selected_concept is None:
+            # The direct endpoint distinguishes missing concepts from outages;
+            # preserve that distinction rather than returning plausible emptiness.
+            concept_data = fetch_sec_concept(cik, concept=concept, session=session)
+            selected_concept = concept
 
-        label = concept_data.get("label", selected_concept)
-        description = concept_data.get("description")
-        units_map = concept_data.get("units", {})
-
-        # Primary unit is USD or shares
-        unit_key = "USD" if "USD" in units_map else (list(units_map.keys())[0] if units_map else "USD")
-        raw_units = units_map.get(unit_key, [])
-
-        observations: list[SECXBRLFactObservation] = []
-        for obs in raw_units:
-            val = obs.get("val")
-            end = obs.get("end")
-            if val is None or end is None:
-                continue
-            observations.append(
-                SECXBRLFactObservation(
-                    end=str(end),
-                    val=val,
-                    fy=obs.get("fy"),
-                    fp=obs.get("fp"),
-                    form=obs.get("form"),
-                    filed=obs.get("filed"),
-                    frame=obs.get("frame"),
-                    accn=obs.get("accn"),
-                )
-            )
+        decoded = decode_sec_concept(concept_data)
+        label = decoded.label or selected_concept
+        description = decoded.description
+        units_map = decoded.units
+        unit_key = "USD" if "USD" in units_map else next(iter(units_map), "USD")
+        observations = list(units_map.get(unit_key, []))
 
         # Sort observations by period end descending and slice limit
-        observations.sort(key=lambda x: x.end, reverse=True)
+        observations.sort(key=lambda x: (x.end, x.filed or "", x.start or "", x.accn or ""), reverse=True)
         trimmed_obs = observations[:limit]
 
         latest_val = trimmed_obs[0].val if trimmed_obs else None
@@ -353,16 +338,18 @@ class SECEDGARRepository:
             observations=trimmed_obs,
         )
 
-    def search_cik(self, query: str, limit: int = 10, session: Session | None = None) -> list[SECCIKLookupResult]:
+    @provider_operation
+    def search_cik(self, query: str, limit: int = 10) -> list[SECCIKLookupResult]:
         """Search SEC registrant CIK directory by ticker or company name."""
+        session = self.session
         if limit <= 0:
             raise ValueError("limit must be greater than zero")
         matches = search_sec_entities(query=query, limit=limit, session=session)
         return [
-            SECCIKLookupResult(
-                ticker=m["ticker"],
-                cik=m["cik"],
-                title=m["title"],
+            decode_model(
+                SECCIKLookupResult,
+                {"ticker": m["ticker"], "cik": m["cik"], "title": m["title"]},
+                "sec SECCIKLookupResult",
             )
             for m in matches
         ]

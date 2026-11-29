@@ -9,7 +9,9 @@ from openmarkets.schemas.sec import (
     SECXBRLCompanyFactsSummary,
     SECXBRLConceptTimeseries,
 )
-from openmarkets.services.sec import sec_service
+from openmarkets.services.sec import SECService
+
+sec_service = SECService()
 
 
 @pytest.mark.live
