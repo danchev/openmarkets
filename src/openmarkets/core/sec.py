@@ -5,18 +5,58 @@ public REST APIs (data.sec.gov and www.sec.gov) using compliant User-Agent heade
 and automatic CIK resolution across 10,000+ public registrants.
 """
 
+import threading
+import time
 from typing import Any
 
 from curl_cffi.requests import Session
+from pydantic import BaseModel, ConfigDict, Field
 
 from openmarkets.core.exceptions import DataUnavailableError, InvalidSymbolError
 from openmarkets.core.http import get_session, retry_with_backoff
+from openmarkets.core.provider import decode_model, provider_operation, require_mapping
+from openmarkets.schemas.sec import SECXBRLFactObservation
+
+
+class _CompanyFactsPayload(BaseModel):
+    facts: dict[str, dict[str, Any]]
+
+
+class _TickerCatalogEntry(BaseModel):
+    """One SEC catalog record, before normalization or caching."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    cik_str: int = Field(strict=True, gt=0, le=9_999_999_999)
+    ticker: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+
+
+class SECConceptData(BaseModel):
+    """Validated SEC concept metadata and observations, grouped by reported unit."""
+
+    label: str | None = None
+    description: str | None = None
+    units: dict[str, list[SECXBRLFactObservation]]
+
+
+def decode_sec_gaap_facts(payload: Any) -> dict[str, Any]:
+    """Validate taxonomy objects before domain code selects a US-GAAP concept."""
+    return decode_model(_CompanyFactsPayload, payload, "SEC company facts").facts.get("us-gaap", {})
+
+
+def decode_sec_concept(payload: Any) -> SECConceptData:
+    """Validate every supplied observation; empty unit collections remain valid."""
+    return decode_model(SECConceptData, payload, "SEC concept observations")
+
 
 DEFAULT_SEC_USER_AGENT = "OpenMarkets/1.0 (contact@openmarkets.ai)"
 
-# In-memory ticker-to-CIK mapping cache
-_CIK_CACHE: dict[str, dict[str, Any]] = {}
-_CIK_INDEX_LOADED = False
+# Public metadata is shared across servers; no session is retained. Keep the
+# catalog and its expiry together, and copy only the search results that escape.
+_CIK_CACHE: tuple[dict[str, dict[str, Any]], float] | None = None
+_CIK_CACHE_LOCK = threading.Lock()
+_CIK_CACHE_TTL = 3600.0
 
 
 def _get_sec_headers(user_agent: str = DEFAULT_SEC_USER_AGENT) -> dict[str, str]:
@@ -28,38 +68,41 @@ def _get_sec_headers(user_agent: str = DEFAULT_SEC_USER_AGENT) -> dict[str, str]
     }
 
 
-@retry_with_backoff(retries=3, initial_delay=0.5)
 def _load_sec_ticker_map(session: Session | None = None) -> dict[str, dict[str, Any]]:
-    """Load and cache the complete SEC company tickers and CIK catalog."""
-    global _CIK_CACHE, _CIK_INDEX_LOADED
-    if _CIK_INDEX_LOADED and _CIK_CACHE:
-        return _CIK_CACHE
+    """Refresh expired metadata once; failed refreshes never become stale successes."""
+    global _CIK_CACHE
+    with _CIK_CACHE_LOCK:
+        if _CIK_CACHE is not None and time.monotonic() < _CIK_CACHE[1]:
+            return _CIK_CACHE[0]
+        catalog = _fetch_sec_ticker_map(session)
+        _CIK_CACHE = (catalog, time.monotonic() + _CIK_CACHE_TTL)
+        return catalog
 
+
+@provider_operation
+@retry_with_backoff(retries=3, initial_delay=0.5)
+def _fetch_sec_ticker_map(session: Session | None = None) -> dict[str, dict[str, Any]]:
+    """Acquire and validate a whole catalog before it can replace the snapshot."""
     s = session if session is not None else get_session()
     url = "https://www.sec.gov/files/company_tickers.json"
     headers = _get_sec_headers()
 
     resp = s.get(url, headers=headers)
     resp.raise_for_status()
-    raw_data = resp.json()
+    raw_data = require_mapping(resp.json(), "SEC ticker catalog")
 
     # Format of company_tickers.json: {"0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."}, ...}
     cache: dict[str, dict[str, Any]] = {}
-    for entry in raw_data.values():
-        ticker = str(entry.get("ticker", "")).strip().upper()
-        cik_int = entry.get("cik_str")
-        title = str(entry.get("title", "")).strip()
-        if ticker and cik_int is not None:
-            cik_10 = str(cik_int).zfill(10)
-            cache[ticker] = {
-                "cik": cik_10,
-                "cik_int": cik_int,
-                "ticker": ticker,
-                "title": title,
-            }
-    _CIK_CACHE = cache
-    _CIK_INDEX_LOADED = True
-    return _CIK_CACHE
+    for raw_entry in raw_data.values():
+        entry = decode_model(_TickerCatalogEntry, raw_entry, "SEC ticker catalog entry")
+        ticker = entry.ticker.upper()
+        cache[ticker] = {
+            "cik": str(entry.cik_str).zfill(10),
+            "cik_int": entry.cik_str,
+            "ticker": ticker,
+            "title": entry.title,
+        }
+    return cache
 
 
 def resolve_cik(ticker_or_cik: str, session: Session | None = None) -> tuple[str, str]:
@@ -105,6 +148,7 @@ def build_sec_doc_url(cik: str, accession_number: str, primary_document: str) ->
     return f"https://www.sec.gov/Archives/edgar/data/{cik_raw}/{acc_no_dashes}/{primary_document}"
 
 
+@provider_operation
 @retry_with_backoff(retries=3, initial_delay=0.5)
 def fetch_sec_submissions(cik: str, session: Session | None = None) -> dict[str, Any]:
     """Fetch complete corporate metadata and recent filings from SEC EDGAR submissions API.
@@ -125,9 +169,10 @@ def fetch_sec_submissions(cik: str, session: Session | None = None) -> dict[str,
     if resp.status_code == 404:
         raise DataUnavailableError(f"No SEC EDGAR submission data found for CIK {cik_10}.")
     resp.raise_for_status()
-    return resp.json()
+    return dict(require_mapping(resp.json(), "SEC response"))
 
 
+@provider_operation
 @retry_with_backoff(retries=3, initial_delay=0.5)
 def fetch_sec_company_facts(cik: str, session: Session | None = None) -> dict[str, Any]:
     """Fetch structured US-GAAP XBRL disclosures and financial statement facts.
@@ -148,9 +193,10 @@ def fetch_sec_company_facts(cik: str, session: Session | None = None) -> dict[st
     if resp.status_code == 404:
         raise DataUnavailableError(f"No SEC EDGAR XBRL company facts found for CIK {cik_10}.")
     resp.raise_for_status()
-    return resp.json()
+    return dict(require_mapping(resp.json(), "SEC response"))
 
 
+@provider_operation
 @retry_with_backoff(retries=3, initial_delay=0.5)
 def fetch_sec_concept(
     cik: str, concept: str, taxonomy: str = "us-gaap", session: Session | None = None
@@ -175,7 +221,7 @@ def fetch_sec_concept(
     if resp.status_code == 404:
         raise DataUnavailableError(f"No XBRL concept '{concept}' found for CIK {cik_10} under taxonomy '{taxonomy}'.")
     resp.raise_for_status()
-    return resp.json()
+    return dict(require_mapping(resp.json(), "SEC response"))
 
 
 def search_sec_entities(query: str, limit: int = 10, session: Session | None = None) -> list[dict[str, Any]]:
@@ -191,10 +237,10 @@ def search_sec_entities(query: str, limit: int = 10, session: Session | None = N
     """
     if limit <= 0:
         raise ValueError("limit must be greater than zero")
-    ticker_map = _load_sec_ticker_map(session=session)
     q = query.strip().upper()
     if not q:
         raise ValueError("query must not be empty")
+    ticker_map = _load_sec_ticker_map(session=session)
 
     matches: list[dict[str, Any]] = []
 
@@ -211,4 +257,5 @@ def search_sec_entities(query: str, limit: int = 10, session: Session | None = N
         if q in ticker or q in info["title"].upper():
             matches.append(info)
 
-    return matches[:limit]
+    # Callers own their search results; changing one must never alter resolution.
+    return [info.copy() for info in matches[:limit]]
