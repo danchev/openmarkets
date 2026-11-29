@@ -101,6 +101,11 @@ within the selected modules; its default is `all`. The corresponding environment
 variables are `OPENMARKETS_PROFILE`, `OPENMARKETS_MODULES`, and
 `OPENMARKETS_PROVIDERS`.
 
+These settings apply to both stdio and HTTP servers. For example,
+`openmarkets --transport http --profile research` selects the research catalog
+for an HTTP server. Hosted endpoints expose the operator's configured catalog;
+clients cannot change its profile through a tool call. Use MCP `tools/list` to inspect the catalog a hosted endpoint actually exposes.
+
 For example, this command publishes nine WSJ tools from two modules without
 loading Yahoo:
 

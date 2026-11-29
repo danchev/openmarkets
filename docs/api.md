@@ -40,6 +40,21 @@ These references perform no provider requests. They complement the tool catalog
 without exposing duplicate data-fetching interfaces. Resource templates remain
 unregistered until there is a concrete document-access use case.
 
+## Screener and industry discovery
+
+`search_screener_matches(query, count, offset)` runs a predefined Yahoo screen;
+`query` is not free text or a ticker lookup. Examples include `day_gainers`,
+`most_actives`, and `undervalued_large_caps`. Discover the supported names in
+the tool's `query` enum through MCP `tools/list` or the exported schema. Use
+`count` to bound the page size and `offset` to skip matches; the returned total
+is the number of matches, not the page size, and live rankings can change
+between page requests.
+
+Use `get_all_industries()` to discover canonical industry identifiers, or supply
+`sector="technology"` to narrow the list. Pass the returned identifiers, such as
+`semiconductors`, to industry tools. This catalog is a local mapping rather
+than a live ranking. The schema and discovery tools are authoritative.
+
 ## Transport endpoints
 
 With `--transport http`, the server exposes:
