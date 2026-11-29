@@ -1,10 +1,13 @@
 """Research workflows and reference material for the selected MCP surface."""
 
 import json
+from collections.abc import Mapping
 
 from mcp.server import MCPServer
 
-_PROVIDERS = {
+from openmarkets.core.profiles import TOOL_CAPABILITIES
+
+_PROVIDER_DESCRIPTIONS = {
     "yahoo": "Yahoo Finance: company data, quotes, histories, funds, options, and portfolio inputs.",
     "wsj": "WSJ: provider-native histories, market benchmarks, commodities, currencies, and rates.",
     "sec": "SEC EDGAR: official filings, company identifiers, and reported XBRL facts.",
@@ -41,19 +44,20 @@ outputs are not personalized investment advice.
 """
 
 
-def register_research_context(server: MCPServer, sources: dict[str, tuple[str, ...]]) -> None:
+def register_research_context(server: MCPServer, tool_sources: Mapping[str, tuple[str, ...]]) -> None:
     """Register read-only context without fetching data or loading more adapters.
 
     Capture the validated publication manifest of this server, so prompts cannot
     suggest disabled tools and reference material cannot report another server's
     enabled providers. Source tuples retain each tool's preference order.
+    Provider descriptions are optional prose; the manifest defines availability.
     """
-    enabled = sorted({provider for choices in sources.values() for provider in choices})
+    enabled = sorted({provider for choices in tool_sources.values() for provider in choices})
     provider_reference = json.dumps(
         {
-            "providers": {provider: _PROVIDERS[provider] for provider in enabled},
-            "shared_tool_sources_in_preference_order": {
-                tool: choices for tool, choices in sorted(sources.items()) if len(choices) > 1
+            "providers": {provider: _PROVIDER_DESCRIPTIONS.get(provider, provider) for provider in enabled},
+            "tool_source_preferences": {
+                tool: choices for tool, choices in sorted(tool_sources.items()) if tool in TOOL_CAPABILITIES
             },
             "automatic_fallback": False,
         },
@@ -62,7 +66,7 @@ def register_research_context(server: MCPServer, sources: dict[str, tuple[str, .
 
     @server.resource("openmarkets://reference/providers", mime_type="application/json")
     def provider_reference_document() -> str:
-        """Enabled providers and shared-tool source preferences for this server."""
+        """Enabled providers and source preferences for this server."""
         return provider_reference
 
     @server.resource("openmarkets://reference/data-conventions", mime_type="text/markdown")
@@ -70,7 +74,7 @@ def register_research_context(server: MCPServer, sources: dict[str, tuple[str, .
         """Interpret prices, missing data, accounting dates, and quantitative results."""
         return _DATA_CONVENTIONS
 
-    if "get_curated_info" in sources:
+    if "get_curated_info" in tool_sources:
         company_tools = (
             "get_curated_info",
             "get_curated_financials",
@@ -79,7 +83,7 @@ def register_research_context(server: MCPServer, sources: dict[str, tuple[str, .
             "get_sec_recent_filings",
             "get_news",
         )
-        company_plan = ", ".join(tool for tool in company_tools if tool in sources)
+        company_plan = ", ".join(tool for tool in company_tools if tool in tool_sources)
 
         @server.prompt()
         def company_research(ticker: str) -> str:
@@ -98,14 +102,14 @@ def register_research_context(server: MCPServer, sources: dict[str, tuple[str, .
                 "unresolved questions. Cite sources and observation dates; separate facts from interpretation."
             )
 
-    if "calculate_portfolio_risk_metrics" in sources:
+    if "calculate_portfolio_risk_metrics" in tool_sources:
         portfolio_tools = (
             "calculate_portfolio_risk_metrics",
             "calculate_asset_correlation_matrix",
             "calculate_drawdown_series",
             "calculate_factor_exposures",
         )
-        portfolio_plan = ", ".join(tool for tool in portfolio_tools if tool in sources)
+        portfolio_plan = ", ".join(tool for tool in portfolio_tools if tool in tool_sources)
 
         @server.prompt()
         def portfolio_review(tickers: str, weights: str = "") -> str:

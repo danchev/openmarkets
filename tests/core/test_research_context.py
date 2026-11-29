@@ -4,10 +4,12 @@ import json
 
 import pytest
 from mcp import Client
+from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 
 from openmarkets.core.config import Settings
 from openmarkets.core.mcpserver import create_mcp
+from openmarkets.core.research_context import register_research_context
 
 
 @pytest.mark.asyncio
@@ -38,8 +40,11 @@ async def test_context_respects_the_published_surface(monkeypatch, settings, exp
         data = json.loads(reference.contents[0].text)
         assert set(data["providers"]) == providers
         assert data["automatic_fallback"] is False
-        for choices in data["shared_tool_sources_in_preference_order"].values():
+        for choices in data["tool_source_preferences"].values():
             assert set(choices) <= providers
+        preferences = data["tool_source_preferences"]
+        if "wsj" in providers:
+            assert preferences["get_history"] == (["yahoo", "wsj"] if "yahoo" in providers else ["wsj"])
         conventions = await client.read_resource("openmarkets://reference/data-conventions")
         assert conventions.contents[0].mime_type == "text/markdown"
         assert "Missing observations are not zero" in conventions.contents[0].text
@@ -83,3 +88,13 @@ async def test_context_is_isolated_between_server_instances():
             assert set(first["providers"]) == {"sec"}
             assert set(second["providers"]) == {"yahoo"}
             assert {p.name for p in (await portfolio.list_prompts()).prompts} == {"portfolio_review"}
+
+
+@pytest.mark.asyncio
+async def test_provider_descriptions_do_not_define_the_provider_registry():
+    server = MCPServer("reference-test")
+    register_research_context(server, {"new_tool": ("new_provider",)})
+    async with Client(server) as client:
+        reference = await client.read_resource("openmarkets://reference/providers")
+        data = json.loads(reference.contents[0].text)
+        assert data["providers"] == {"new_provider": "new_provider"}
