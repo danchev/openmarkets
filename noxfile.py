@@ -1,11 +1,11 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.12"
-# dependencies = ["nox"]
+# requires-python = ">=3.11.5"
+# dependencies = ["nox>=2026.10.20"]
 # ///
 import nox
 
-python_versions = ["3.12", "3.13", "3.14"]
+python_versions = ["3.11", "3.12", "3.13", "3.14"]
 
 
 @nox.session(venv_backend="uv", python=python_versions)
@@ -17,7 +17,7 @@ def tests(session: nox.Session) -> None:
         "uv",
         "sync",
         "--group=test",
-        "--upgrade",
+        "--frozen",
         f"--python={session.virtualenv.location}",
         env={"UV_PROJECT_ENVIRONMENT": session.virtualenv.location},
     )
