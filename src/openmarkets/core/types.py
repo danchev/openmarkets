@@ -74,3 +74,12 @@ ValuationFrequency = Literal["quarterly", "monthly", "yearly", "trailing"]
 #: Runtime-checkable tuples, for validating values that arrive untyped.
 PERIODS: tuple[str, ...] = get_args(Period)
 INTERVALS: tuple[str, ...] = get_args(Interval)
+
+AnnualizationFactor = Annotated[
+    float,
+    Field(
+        gt=0,
+        allow_inf_nan=False,
+        description="Return observations per year: 252 for trading days, 365 for calendar-day data",
+    ),
+]

@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from pydantic import BaseModel
 
+from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.schemas.stock import (
     CorporateActions,
     NewsItem,
@@ -59,7 +60,7 @@ def test_get_curated_info_returns_model(stock_repository, stock_ticker, patch_yf
 
 
 def test_get_fast_info_raises_invalid_symbol_error(stock_repository, patch_yf):
-    from openmarkets.core.exceptions import InvalidSymbolError
+    from openmarkets.core.exceptions import DataUnavailableError
 
     class FakeTicker:
         def __init__(self, ticker: str, session=None):
@@ -67,7 +68,7 @@ def test_get_fast_info_raises_invalid_symbol_error(stock_repository, patch_yf):
 
     patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
-    with pytest.raises(InvalidSymbolError):
+    with pytest.raises(DataUnavailableError):
         stock_repository.get_fast_info("INVALID")
 
 
@@ -91,7 +92,7 @@ def test_get_history_returns_models(stock_repository, stock_ticker, patch_yf, oh
         def __init__(self, ticker: str, session=None):
             pass
 
-        def history(self, period="1y", interval="1d") -> pd.DataFrame:
+        def history(self, period="1y", interval="1d", **kwargs) -> pd.DataFrame:
             return dataframe
 
     patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
@@ -122,7 +123,7 @@ def test_get_history_with_datetime_column_intraday(stock_repository, stock_ticke
         def __init__(self, ticker: str, session=None):
             pass
 
-        def history(self, period="1d", interval="1m") -> pd.DataFrame:
+        def history(self, period="1d", interval="1m", **kwargs) -> pd.DataFrame:
             return dataframe
 
     patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
@@ -136,13 +137,9 @@ def test_get_history_with_datetime_column_intraday(stock_repository, stock_ticke
 
 
 def test_get_dividends_returns_models(stock_repository, stock_ticker, patch_yf):
-    class FakeDividends:
-        def to_dict(self):
-            return {"2023-01-01": 0.5}
-
     class FakeTicker:
         def __init__(self, ticker: str, session=None):
-            self.dividends = FakeDividends()
+            self.dividends = pd.Series([0.5], index=pd.DatetimeIndex(["2023-01-01"]))
 
     patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
@@ -152,19 +149,70 @@ def test_get_dividends_returns_models(stock_repository, stock_ticker, patch_yf):
 
 
 def test_get_splits_returns_models(stock_repository, stock_ticker, patch_yf):
-    class FakeSplits:
-        def items(self):
-            return [("2023-01-01", 2)]
-
     class FakeTicker:
         def __init__(self, ticker: str, session=None):
-            self.splits = FakeSplits()
+            self.splits = pd.Series([2], index=pd.DatetimeIndex(["2023-01-01"]))
 
     patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_splits(stock_ticker)
     assert isinstance(result, list)
     assert isinstance(result[0], StockSplit)
+
+
+@pytest.mark.parametrize(
+    "attribute,column,field", [("dividends", "Dividends", "dividend"), ("splits", "Stock Splits", "stock_splits")]
+)
+@pytest.mark.parametrize("as_series", [False, True])
+def test_event_history_preserves_values_dates_and_timezone(
+    stock_repository, monkeypatch, attribute, column, field, as_series
+):
+    dates = pd.DatetimeIndex(["2024-01-02", "2024-01-02"], tz="America/New_York", name="date")
+    # Current Yahoo event frames may include dividend currency metadata.
+    frame = pd.DataFrame({column: [0.25, 2.0], "currency": ["USD", "USD"]}, index=dates)
+    payload = frame[column] if as_series else frame
+    original = payload.copy(deep=True)
+    monkeypatch.setattr("yfinance.Ticker", lambda *a, **kw: SimpleNamespace(**{attribute: payload}))
+
+    events = getattr(stock_repository, f"get_{attribute}")("AAPL")
+
+    assert [getattr(event, field) for event in events] == [0.25, 2.0]
+    date_field = "date_" if attribute == "dividends" else "date"
+    assert [getattr(event, date_field) for event in events] == list(dates)
+    assert all(getattr(event, date_field).utcoffset().total_seconds() == -18000 for event in events)
+    if as_series:
+        pd.testing.assert_series_equal(payload, original)
+    else:
+        pd.testing.assert_frame_equal(payload, original)
+
+
+@pytest.mark.parametrize("attribute", ["dividends", "splits"])
+@pytest.mark.parametrize("payload", [None, pd.Series(dtype=float), pd.DataFrame()])
+def test_empty_event_history_remains_absent(stock_repository, monkeypatch, attribute, payload):
+    monkeypatch.setattr("yfinance.Ticker", lambda *a, **kw: SimpleNamespace(**{attribute: payload}))
+    assert getattr(stock_repository, f"get_{attribute}")("AAPL") == []
+
+
+@pytest.mark.parametrize("attribute,column", [("dividends", "Dividends"), ("splits", "Stock Splits")])
+@pytest.mark.parametrize(
+    "malformation",
+    ["mapping", "missing_column", "bad_date", "numeric_date", "missing_date", "nan", "inf", "bad_number"],
+)
+def test_malformed_event_history_is_a_provider_contract_error(
+    stock_repository, monkeypatch, attribute, column, malformation
+):
+    payload = pd.DataFrame({column: [2.0]}, index=pd.DatetimeIndex(["2024-01-02"]))
+    if malformation == "mapping":
+        payload = {"Date": "2024-01-02", column: 2.0}
+    elif malformation == "missing_column":
+        payload = payload.rename(columns={column: "unexpected"})
+    elif malformation in {"bad_date", "numeric_date", "missing_date"}:
+        payload.index = [{"bad_date": "invalid", "numeric_date": 0, "missing_date": pd.NaT}[malformation]]
+    else:
+        payload[column] = [{"nan": float("nan"), "inf": float("inf"), "bad_number": "invalid"}[malformation]]
+    monkeypatch.setattr("yfinance.Ticker", lambda *a, **kw: SimpleNamespace(**{attribute: payload}))
+    with pytest.raises(ProviderContractError):
+        getattr(stock_repository, f"get_{attribute}")("AAPL")
 
 
 def test_get_news_returns_models(stock_repository, stock_ticker, patch_yf):

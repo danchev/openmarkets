@@ -5,8 +5,16 @@ fixtures shaped to match the schema. See tests/live/conftest.py for how
 to run these.
 """
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from openmarkets.core.runtime import ProviderRuntime
+from openmarkets.repositories.history import YahooHistoryRepository
 from openmarkets.schemas.stock import (
     CorporateActions,
+    CuratedStockInfo,
     DividendSummary,
     ExtendedFinancialSummary,
     FinancialSummary,
@@ -16,7 +24,6 @@ from openmarkets.schemas.stock import (
     RiskMetrics,
     StockDividends,
     StockFastInfo,
-    StockHistory,
     StockInfo,
     StockSplit,
     ValuationMeasuresEntry,
@@ -40,19 +47,58 @@ def test_get_info_against_real_api():
     assert result.symbol == STABLE_TICKER
 
 
+def test_get_curated_info_against_real_api():
+    result = StockService().get_curated_info(STABLE_TICKER)
+    assert isinstance(result, CuratedStockInfo)
+    assert result.symbol == STABLE_TICKER
+    assert result.current_price is not None and result.current_price > 0
+    assert result.market_cap is not None and result.market_cap > 0
+
+
 def test_get_history_against_real_api():
     result = StockService().get_history(STABLE_TICKER, period="5d", interval="1d")
 
-    assert isinstance(result, list)
-    assert len(result) > 0
-    assert all(isinstance(entry, StockHistory) for entry in result)
-    assert all(entry.close > 0 for entry in result)
+    assert result.source == "yahoo"
+    assert len(result.data_points) > 0
+    assert all(entry.close is None or entry.close > 0 for entry in result.data_points)
+
+
+def test_yahoo_history_adjustments_match_raw_chart_observations():
+    runtime = ProviderRuntime(timeout=10, providers=frozenset({"yahoo"}))
+    try:
+        response = runtime.session.get(
+            "https://query1.finance.yahoo.com/v8/finance/chart/AAPL",
+            params={"range": "3mo", "interval": "1d", "events": "div,splits", "includeAdjustedClose": "true"},
+        )
+        response.raise_for_status()
+        chart = response.json()["chart"]
+        assert chart["error"] is None
+        raw = chart["result"][0]
+        timezone = ZoneInfo(raw["meta"]["exchangeTimezoneName"])
+        native = raw["indicators"]["quote"][0]["close"]
+        adjusted = raw["indicators"]["adjclose"][0]["adjclose"]
+        samples = [
+            (datetime.fromtimestamp(tick, tz=timezone).date(), close, adjusted_close)
+            for tick, close, adjusted_close in zip(raw["timestamp"], native, adjusted, strict=True)
+            if close is not None and adjusted_close is not None
+        ]
+        assert samples
+        repository = YahooHistoryRepository(runtime=runtime)
+        for total_return in (False, True):
+            history = repository.get_history("AAPL", "3mo", "1d", adjusted=total_return)
+            actual = {bar.date.astimezone(timezone).date(): bar.close for bar in history.data_points}
+            for day, close, adjusted_close in samples:
+                assert actual[day] == pytest.approx(adjusted_close if total_return else close, rel=1e-8)
+            assert history.adjustment == ("yahoo_split_dividend_adjusted" if total_return else "yahoo_split_adjusted")
+    finally:
+        runtime.close()
 
 
 def test_get_dividends_against_real_api():
     result = StockService().get_dividends(STABLE_TICKER)
 
     assert isinstance(result, list)
+    assert result, "AAPL has a dividend history; an empty response does not validate decoding"
     assert all(isinstance(entry, StockDividends) for entry in result)
 
 
@@ -107,6 +153,7 @@ def test_get_splits_against_real_api():
     result = StockService().get_splits(STABLE_TICKER)
 
     assert isinstance(result, list)
+    assert result, "AAPL has a split history; an empty response does not validate decoding"
     assert all(isinstance(entry, StockSplit) for entry in result)
 
 
@@ -150,43 +197,43 @@ def test_get_valuation_history_yearly_against_real_api():
     assert "Current" in periods
 
 
-def test_get_wsj_stock_history_live():
-    from openmarkets.schemas.stock import WSJStockHistory
+def test_wsj_history_source_live():
+    from openmarkets.schemas.history import PriceHistory
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors("WSJ Stock History"):
         svc = StockService()
-        history = svc.get_wsj_stock_history(STABLE_TICKER, timeframe="D7", step="P1D")
+        history = svc.get_history(STABLE_TICKER, period="5d", interval="1d", source="wsj")
 
-        assert isinstance(history, WSJStockHistory)
+        assert isinstance(history, PriceHistory)
         assert history.symbol == STABLE_TICKER
         assert len(history.data_points) > 0
-        assert all(pt.close > 0 for pt in history.data_points)
+        assert all(pt.close > 0 for pt in history.data_points if pt.close is not None)
 
 
-def test_get_wsj_intraday_bars_live():
-    from openmarkets.schemas.stock import WSJStockHistory
+def test_wsj_intraday_source_live():
+    from openmarkets.schemas.history import PriceHistory
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors("WSJ Intraday Bars"):
         svc = StockService()
-        intraday = svc.get_wsj_intraday_bars(STABLE_TICKER, timeframe="D1", step="PT5M")
+        intraday = svc.get_history(STABLE_TICKER, period="1d", interval="5m", source="wsj", extended_hours=True)
 
-        assert isinstance(intraday, WSJStockHistory)
+        assert isinstance(intraday, PriceHistory)
         assert intraday.symbol == STABLE_TICKER
         assert len(intraday.data_points) > 0
-        assert all(pt.close > 0 for pt in intraday.data_points)
+        assert all(pt.close > 0 for pt in intraday.data_points if pt.close is not None)
 
 
-def test_get_wsj_bollinger_bands_live():
-    from openmarkets.schemas.stock import WSJBollingerBandsSeries
+def test_wsj_bollinger_source_live():
+    from openmarkets.schemas.technical_analysis import BollingerSeries
+    from openmarkets.services.technical_analysis import TechnicalAnalysisService
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors("WSJ Bollinger Bands"):
-        svc = StockService()
-        bb = svc.get_wsj_bollinger_bands(STABLE_TICKER, window=20, multiplier=2.0)
+        bb = TechnicalAnalysisService().get_bollinger_bands(STABLE_TICKER, window=20, multiplier=2.0, source="wsj")
 
-        assert isinstance(bb, WSJBollingerBandsSeries)
+        assert isinstance(bb, BollingerSeries)
         assert bb.symbol == STABLE_TICKER
         assert bb.window == 20
         assert len(bb.data_points) > 0

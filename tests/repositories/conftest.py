@@ -28,7 +28,13 @@ def patch_yf(monkeypatch):
     """Helper to monkeypatch yfinance in a given module."""
 
     def _patch(module_path: str, mock_yf: Any) -> None:
-        monkeypatch.setattr(module_path + ".yf", mock_yf)
+        if module_path.rsplit(".", 1)[-1] in {"stock", "markets", "technical_analysis"}:
+            import yfinance
+
+            for name, value in vars(mock_yf).items():
+                monkeypatch.setattr(yfinance, name, value)
+        else:
+            monkeypatch.setattr(module_path + ".yf", mock_yf)
 
     return _patch
 

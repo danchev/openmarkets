@@ -41,7 +41,7 @@ class TestYFinanceCryptoRepository:
                     "yearLow": 0.5,
                 }
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         info = self.repo.get_crypto_info("BTC")
         assert isinstance(info, CryptoFastInfo)
 
@@ -70,10 +70,10 @@ class TestYFinanceCryptoRepository:
                     ]
                 ).set_index("Date")
 
-            def history(self, period="1y", interval="1d"):
+            def history(self, period="1y", interval="1d", **kwargs):
                 return self._df
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         res = self.repo.get_crypto_history("BTC", period="1y", interval="1d")
         assert isinstance(res[0], CryptoHistory)
 
@@ -90,10 +90,10 @@ class TestYFinanceCryptoRepository:
                     ]
                 )
 
-            def history(self, period="7d"):
+            def history(self, period="7d", **kwargs):
                 return self._hist
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         out = self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
         assert out.sentiment_proxy
 
@@ -104,10 +104,10 @@ class TestYFinanceCryptoRepository:
             def __init__(self, t, session=None):
                 pass
 
-            def history(self, period="7d"):
-                raise RuntimeError("oops")
+            def history(self, period="7d", **kwargs):
+                raise ConnectionError("oops")
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": TErr}))
+        monkeypatch.setattr("yfinance.Ticker", TErr)
         with pytest.raises(APIError):
             self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
 
@@ -138,7 +138,7 @@ class TestYFinanceCryptoRepository:
                     "yearLow": 0.5,
                 }
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         info = self.repo.get_crypto_info("BTC-USD")
         assert isinstance(info, CryptoFastInfo)
 
@@ -168,7 +168,7 @@ class TestYFinanceCryptoRepository:
                     "yearLow": 0.5,
                 }
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         result = self.repo.get_top_cryptocurrencies(count=3)
         assert len(result) == 3
         assert all(isinstance(info, CryptoFastInfo) for info in result)
@@ -181,10 +181,10 @@ class TestYFinanceCryptoRepository:
                 # Only 1 day of history
                 self._hist = pd.DataFrame([{"Close": 100}])
 
-            def history(self, period="7d"):
+            def history(self, period="7d", **kwargs):
                 return self._hist
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         with pytest.raises(DataUnavailableError, match="No cryptocurrency history"):
             self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
 
@@ -246,10 +246,10 @@ class TestYFinanceCryptoRepository:
                     ]
                 )
 
-            def history(self, period="7d"):
+            def history(self, period="7d", **kwargs):
                 return self._hist
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         out = self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
         assert out.sentiment_proxy == "Greed"
 
@@ -266,10 +266,10 @@ class TestYFinanceCryptoRepository:
                     ]
                 )
 
-            def history(self, period="7d"):
+            def history(self, period="7d", **kwargs):
                 return self._hist
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         out = self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
         assert out.sentiment_proxy == "Neutral-Positive"
 
@@ -286,10 +286,10 @@ class TestYFinanceCryptoRepository:
                     ]
                 )
 
-            def history(self, period="7d"):
+            def history(self, period="7d", **kwargs):
                 return self._hist
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         out = self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
         assert out.sentiment_proxy == "Fear"
 
@@ -306,9 +306,9 @@ class TestYFinanceCryptoRepository:
                     ]
                 )
 
-            def history(self, period="7d"):
+            def history(self, period="7d", **kwargs):
                 return self._hist
 
-        monkeypatch.setattr("openmarkets.repositories.crypto.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("yfinance.Ticker", T)
         out = self.repo.get_crypto_fear_greed_proxy(["BTC-USD"])
         assert out.sentiment_proxy == "Extreme Fear"

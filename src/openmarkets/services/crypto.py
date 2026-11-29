@@ -10,37 +10,45 @@ from typing import Annotated
 from curl_cffi.requests import Session
 from pydantic import Field
 
-from openmarkets.core.http import get_session
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.core.types import Interval, Period, Ticker
 from openmarkets.repositories.crypto import YFinanceCryptoRepository
 from openmarkets.schemas.crypto import CryptoFastInfo, CryptoHistory, CryptoSentiment
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter
+from openmarkets.services.utils import tool
 
 
-class CryptoService(ToolRegistrationMixin):
+class CryptoService(ServiceAdapter):
     """
     Service layer for cryptocurrency-related operations.
     Provides methods to fetch crypto info, history, top cryptocurrencies, and fear/greed proxy data.
     """
 
-    def __init__(self, repository: YFinanceCryptoRepository | None = None, session: Session | None = None):
+    def __init__(
+        self,
+        repository: YFinanceCryptoRepository | None = None,
+        session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
+    ):
         """Initialize the CryptoService.
 
         Args:
             repository: Repository instance for data access. Defaults to YFinanceCryptoRepository.
             session: HTTP session for requests. Defaults to chrome-impersonating Session.
         """
-        self.repository = repository or YFinanceCryptoRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else YFinanceCryptoRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests.
-
-        Falls back to the process-wide shared session so that no session is
-        created at import time.
-        """
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> YFinanceCryptoRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
     def get_crypto_info(self, ticker: Ticker) -> CryptoFastInfo:
@@ -53,7 +61,7 @@ class CryptoService(ToolRegistrationMixin):
         Returns:
             CryptoFastInfo: Fast info data for the given ticker.
         """
-        return self.repository.get_crypto_info(ticker, session=self.session)
+        return self.repository.get_crypto_info(ticker)
 
     @tool
     def get_crypto_history(
@@ -70,7 +78,7 @@ class CryptoService(ToolRegistrationMixin):
         Returns:
             list[CryptoHistory]: List of historical data points.
         """
-        return self.repository.get_crypto_history(ticker, period, interval, session=self.session)
+        return self.repository.get_crypto_history(ticker, period, interval)
 
     @tool
     def get_top_cryptocurrencies(self, count: Annotated[int, Field(ge=1, le=20)] = 10) -> list[CryptoFastInfo]:
@@ -96,7 +104,7 @@ class CryptoService(ToolRegistrationMixin):
         Returns:
             CryptoSentiment: Sentiment proxy and supporting per-asset data.
         """
-        return self.repository.get_crypto_fear_greed_proxy(tickers, session=self.session)
+        return self.repository.get_crypto_fear_greed_proxy(tickers)
 
 
 crypto_service = CryptoService()
