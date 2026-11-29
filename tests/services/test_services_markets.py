@@ -23,13 +23,13 @@ def test_markets_service_delegation():
     svc = MarketsService(repository=yf_mock, wsj_repository=wsj_mock)
 
     assert svc.get_market_summary("US") == mock_summary
-    yf_mock.get_market_summary.assert_called_with(market="US", session=svc.session)
+    yf_mock.get_market_summary.assert_called_with(market="US")
 
     assert svc.get_market_status("US") == mock_status
-    yf_mock.get_market_status.assert_called_with(market="US", session=svc.session)
+    yf_mock.get_market_status.assert_called_with(market="US")
 
     assert svc.get_global_indices() == mock_global
-    wsj_mock.get_global_indices.assert_called_with(session=svc.session)
+    wsj_mock.get_global_indices.assert_called_with()
 
     assert svc.get_volatility_vix() == mock_vix
-    wsj_mock.get_volatility_vix.assert_called_with(session=svc.session)
+    wsj_mock.get_volatility_vix.assert_called_with()

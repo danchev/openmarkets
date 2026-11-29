@@ -7,9 +7,8 @@ Acts as an intermediary between the MCP tools layer and repository layer.
 
 from curl_cffi.requests import Session
 
-from openmarkets.core.cache import cached
-from openmarkets.core.concurrency import gather
-from openmarkets.core.http import get_session
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.core.types import Ticker
 from openmarkets.repositories.analysis import YFinanceAnalysisRepository
 from openmarkets.schemas.analysis import (
@@ -22,36 +21,43 @@ from openmarkets.schemas.analysis import (
     GrowthEstimates,
     RevenueEstimate,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class AnalysisService(ToolRegistrationMixin):
+class AnalysisService(ServiceAdapter):
     """
     Application service for analysis use cases.
     Provides methods to retrieve analyst recommendations, estimates, trends, and price targets for a given ticker.
     """
 
-    def __init__(self, repository: YFinanceAnalysisRepository | None = None, session: Session | None = None):
+    def __init__(
+        self,
+        repository: YFinanceAnalysisRepository | None = None,
+        session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
+    ):
         """Initialize the AnalysisService.
 
         Args:
             repository: Repository instance for data access. Defaults to YFinanceAnalysisRepository.
             session: HTTP session for requests. Defaults to chrome-impersonating Session.
         """
-        self.repository = repository or YFinanceAnalysisRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else YFinanceAnalysisRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests.
-
-        Falls back to the process-wide shared session so that no session is
-        created at import time.
-        """
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> YFinanceAnalysisRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_analyst_recommendations(self, ticker: Ticker) -> list[AnalystRecommendation]:
         """
         Retrieve analyst recommendations for a given ticker.
@@ -62,7 +68,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: Analyst recommendations data from the repository.
         """
-        return self.repository.get_analyst_recommendations(ticker, session=self.session)
+        return self.repository.get_analyst_recommendations(ticker)
 
     @tool
     def get_recommendation_changes(self, ticker: Ticker) -> list[AnalystRecommendationChange]:
@@ -75,7 +81,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: Recommendation changes data from the repository.
         """
-        return self.repository.get_recommendation_changes(ticker, session=self.session)
+        return self.repository.get_recommendation_changes(ticker)
 
     @tool
     def get_revenue_estimates(self, ticker: Ticker) -> list[RevenueEstimate]:
@@ -88,7 +94,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: Revenue estimates data from the repository.
         """
-        return self.repository.get_revenue_estimates(ticker, session=self.session)
+        return self.repository.get_revenue_estimates(ticker)
 
     @tool
     def get_earnings_estimates(self, ticker: Ticker) -> list[EarningsEstimate]:
@@ -101,7 +107,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: Earnings estimates data from the repository.
         """
-        return self.repository.get_earnings_estimates(ticker, session=self.session)
+        return self.repository.get_earnings_estimates(ticker)
 
     @tool
     def get_growth_estimates(self, ticker: Ticker) -> list[GrowthEstimates]:
@@ -114,7 +120,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: Growth estimates data from the repository.
         """
-        return self.repository.get_growth_estimates(ticker, session=self.session)
+        return self.repository.get_growth_estimates(ticker)
 
     @tool
     def get_eps_trends(self, ticker: Ticker) -> list[EPSTrend]:
@@ -127,7 +133,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: EPS trends data from the repository.
         """
-        return self.repository.get_eps_trends(ticker, session=self.session)
+        return self.repository.get_eps_trends(ticker)
 
     @tool
     def get_price_targets(self, ticker: Ticker) -> AnalystPriceTargets:
@@ -140,7 +146,7 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             Any: Price targets data from the repository.
         """
-        return self.repository.get_price_targets(ticker, session=self.session)
+        return self.repository.get_price_targets(ticker)
 
     @tool
     def get_full_analysis(self, ticker: Ticker) -> FullAnalysis:
@@ -153,19 +159,16 @@ class AnalysisService(ToolRegistrationMixin):
         Returns:
             FullAnalysis: All analysis data for the ticker.
         """
-        session = self.session
         return FullAnalysis(
-            **gather(
+            **self.gather(
                 {
-                    "recommendations": lambda: self.repository.get_analyst_recommendations(ticker, session=session),
-                    "recommendation_changes": lambda: self.repository.get_recommendation_changes(
-                        ticker, session=session
-                    ),
-                    "revenue_estimates": lambda: self.repository.get_revenue_estimates(ticker, session=session),
-                    "earnings_estimates": lambda: self.repository.get_earnings_estimates(ticker, session=session),
-                    "growth_estimates": lambda: self.repository.get_growth_estimates(ticker, session=session),
-                    "eps_trends": lambda: self.repository.get_eps_trends(ticker, session=session),
-                    "price_targets": lambda: self.repository.get_price_targets(ticker, session=session),
+                    "recommendations": lambda: self.repository.get_analyst_recommendations(ticker),
+                    "recommendation_changes": lambda: self.repository.get_recommendation_changes(ticker),
+                    "revenue_estimates": lambda: self.repository.get_revenue_estimates(ticker),
+                    "earnings_estimates": lambda: self.repository.get_earnings_estimates(ticker),
+                    "growth_estimates": lambda: self.repository.get_growth_estimates(ticker),
+                    "eps_trends": lambda: self.repository.get_eps_trends(ticker),
+                    "price_targets": lambda: self.repository.get_price_targets(ticker),
                 }
             )
         )

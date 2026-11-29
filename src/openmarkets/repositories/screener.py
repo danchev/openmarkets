@@ -13,8 +13,8 @@ import logging
 from typing import Literal, get_args
 
 import yfinance as yf
-from curl_cffi.requests import Session
 
+from openmarkets.core.provider import ProviderAdapter, decode_model, yahoo_operation
 from openmarkets.schemas.screener import ScreenerResult
 
 logger = logging.getLogger(__name__)
@@ -68,12 +68,11 @@ def _assert_known_screens_are_current() -> None:
 _assert_known_screens_are_current()
 
 
-class YFinanceScreenerRepository:
+class YFinanceScreenerRepository(ProviderAdapter):
     """Repository for screening equities, ETFs and mutual funds via yfinance."""
 
-    def screen(
-        self, query: PredefinedScreen, count: int = 25, offset: int = 0, session: Session | None = None
-    ) -> ScreenerResult:
+    @yahoo_operation
+    def screen(self, query: PredefinedScreen, count: int = 25, offset: int = 0) -> ScreenerResult:
         """Run a predefined screener query.
 
         Args:
@@ -85,7 +84,6 @@ class YFinanceScreenerRepository:
                 ValueError above that).
             offset: Number of results to skip, for pagination. Must be
                 non-negative.
-            session: Optional HTTP session for request handling.
 
         Returns:
             Matching instruments and the total match count.
@@ -96,11 +94,12 @@ class YFinanceScreenerRepository:
                 respectively (confirmed: yfinance silently ignores a
                 negative count rather than rejecting it).
         """
+        session = self.session
         if query not in PREDEFINED_SCREENS:
             raise ValueError(f"Unknown predefined screen '{query}'. Must be one of: {', '.join(PREDEFINED_SCREENS)}.")
-        if count <= 0:
-            raise ValueError(f"count must be positive, got {count}.")
+        if not 1 <= count <= 250:
+            raise ValueError(f"count must be between 1 and 250, got {count}.")
         if offset < 0:
             raise ValueError(f"offset must be non-negative, got {offset}.")
         response = yf.screen(query, count=count, offset=offset, session=session)
-        return ScreenerResult(total=response.get("total", 0), quotes=response.get("quotes", []))
+        return decode_model(ScreenerResult, response, "screener ScreenerResult")

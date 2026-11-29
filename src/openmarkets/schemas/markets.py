@@ -1,5 +1,6 @@
 from datetime import datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -90,8 +91,10 @@ class MarketSummary(BaseModel):
 
 
 class GlobalIndexQuote(BaseModel):
-    """Real-time quote for a global benchmark equity index or volatility metric."""
+    """Latest observed daily level for a benchmark index or volatility metric."""
 
+    source: Literal["wsj", "yahoo"] = "wsj"
+    adjustment: Literal["wsj_native", "yahoo_split_adjusted"] = "wsj_native"
     symbol: str = Field(..., description="Index symbol alias (e.g. 'SPX', 'DAX', 'VIX')")
     name: str = Field(..., description="Full index name")
     region: str = Field(..., description="Geographic market region (e.g. 'US', 'Europe', 'Asia')")
@@ -103,5 +106,13 @@ class GlobalIndexQuote(BaseModel):
 class GlobalMarketSnapshot(BaseModel):
     """Snapshot of major global equity benchmark indices and volatility."""
 
+    source: Literal["wsj", "yahoo"] = "wsj"
+    adjustment: Literal["wsj_native", "yahoo_split_adjusted"] = "wsj_native"
     as_of: str = Field(..., description="Snapshot UTC date / time")
     indices: list[GlobalIndexQuote] = Field(default_factory=list, description="List of major global benchmark indices")
+    missing_symbols: list[str] = Field(
+        default_factory=list, description="Requested indices without a usable observation"
+    )
+    component_errors: dict[str, str] = Field(
+        default_factory=dict, description="Provider error classification for each failed index"
+    )

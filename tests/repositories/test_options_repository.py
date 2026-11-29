@@ -313,7 +313,7 @@ def test_option_chain_exception_handling(options_repository, monkeypatch):
             self.options = ["2023-01-01"]
 
         def option_chain(self, date=None):
-            raise Exception("Simulated failure")
+            raise ConnectionError("Simulated failure")
 
     monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": FailingTicker}))
     with pytest.raises(APIError, match="Simulated failure"):

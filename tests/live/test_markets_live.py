@@ -3,6 +3,8 @@
 This service had zero coverage at the service layer before this file.
 """
 
+import pytest
+
 from openmarkets.schemas.markets import MarketStatus, MarketSummary
 from openmarkets.services.markets import MarketsService
 from tests.live.conftest import STABLE_MARKET
@@ -35,14 +37,16 @@ def test_get_global_indices_live():
         assert spx is not None
 
 
-def test_get_volatility_vix_live():
+@pytest.mark.parametrize("source", ["yahoo", "wsj"])
+def test_get_volatility_vix_live(source):
     from openmarkets.schemas.markets import GlobalIndexQuote
     from tests.live.conftest import tolerate_network_errors
 
-    with tolerate_network_errors("WSJ VIX"):
+    with tolerate_network_errors(f"{source} VIX"):
         svc = MarketsService()
-        vix = svc.get_volatility_vix()
+        vix = svc.get_volatility_vix(source=source)
 
         assert isinstance(vix, GlobalIndexQuote)
+        assert vix.source == source
         assert vix.symbol == "VIX"
         assert vix.value > 0

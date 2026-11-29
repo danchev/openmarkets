@@ -2,6 +2,7 @@
 
 import pytest
 
+from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.repositories.screener import YFinanceScreenerRepository
 from openmarkets.schemas.screener import ScreenerResult
 
@@ -82,9 +83,9 @@ def test_screen_rejects_non_positive_count(screener_repository):
     rejecting it (confirmed against the real API: count=-5 returns a
     normal 25-result page instead of raising), so this must be validated
     here to fail loudly instead of returning misleading results."""
-    with pytest.raises(ValueError, match="count must be positive"):
+    with pytest.raises(ValueError, match="count must be between 1 and 250"):
         screener_repository.screen("day_gainers", count=0)
-    with pytest.raises(ValueError, match="count must be positive"):
+    with pytest.raises(ValueError, match="count must be between 1 and 250"):
         screener_repository.screen("day_gainers", count=-5)
 
 
@@ -93,15 +94,37 @@ def test_screen_rejects_negative_offset(screener_repository):
         screener_repository.screen("day_gainers", offset=-1)
 
 
-def test_screen_handles_missing_response_keys(screener_repository, monkeypatch):
-    """A response missing 'total' or 'quotes' entirely must not raise -
-    treated as zero matches, not a construction error."""
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        [],
+        {},
+        {"unexpected": "provider format changed"},
+        {"quotes": []},
+        {"total": 0},
+        {"total": None, "quotes": []},
+        {"total": -1, "quotes": []},
+        {"total": True, "quotes": []},
+        {"total": "10", "quotes": []},
+        {"total": 1.5, "quotes": []},
+        {"total": 0, "quotes": None},
+        {"total": 0, "quotes": {}},
+        {"total": 1, "quotes": [{}]},
+    ],
+)
+def test_screen_rejects_malformed_responses(screener_repository, monkeypatch, payload):
     monkeypatch.setattr(
         "openmarkets.repositories.screener.yf.screen",
-        lambda query, count=None, offset=None, session=None: {},
+        lambda *args, **kwargs: payload,
     )
+    with pytest.raises(ProviderContractError, match="screener ScreenerResult"):
+        screener_repository.screen("day_gainers")
 
+
+@pytest.mark.parametrize("total", [0, 42])
+def test_screen_preserves_valid_empty_pages(screener_repository, monkeypatch, total):
+    monkeypatch.setattr("yfinance.screen", lambda *args, **kwargs: {"total": total, "quotes": []})
     result = screener_repository.screen("day_gainers")
-
-    assert result.total == 0
+    assert result.total == total
     assert result.quotes == []

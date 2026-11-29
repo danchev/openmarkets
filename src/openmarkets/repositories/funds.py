@@ -5,10 +5,15 @@ holdings, sector weightings, and operational data.
 """
 
 import yfinance as yf
-from curl_cffi.requests import Session
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
-from openmarkets.core.provider import dataframe_records, require_mapping
+from openmarkets.core.provider import (
+    ProviderAdapter,
+    dataframe_records,
+    decode_model,
+    provider_model,
+    yahoo_operation,
+)
 from openmarkets.schemas.funds import (
     FundAssetClassHolding,
     FundBondHolding,
@@ -21,33 +26,41 @@ from openmarkets.schemas.funds import (
 )
 
 
-class YFinanceFundsRepository:
+class YFinanceFundsRepository(ProviderAdapter):
     """Repository for accessing fund data from yfinance."""
 
-    def get_fund_info(self, ticker: str, session: Session | None = None) -> FundInfo:
+    @yahoo_operation
+    def get_fund_info(self, ticker: str) -> FundInfo:
         """Retrieve fund information for a ticker.
 
         Args:
             ticker: Fund ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             Fund information.
         """
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
-        fund_info = require_mapping(fund_ticker.info, f"fund info for {ticker}")
-        return FundInfo(**fund_info)
+        return provider_model(FundInfo, fund_ticker.info, f"fund info for {ticker}")
 
-    def get_fund_sector_weighting(self, ticker: str, session: Session | None = None) -> FundSectorWeighting | None:
+    @yahoo_operation
+    def get_fund_sector_weighting(self, ticker: str) -> FundSectorWeighting | None:
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
             return None
         if not hasattr(fund_info, "sector_weightings"):
             return None
-        return FundSectorWeighting(**require_mapping(fund_info.sector_weightings, f"sector weights for {ticker}"))
+        return provider_model(
+            FundSectorWeighting,
+            fund_info.sector_weightings,
+            "funds FundSectorWeighting",
+        )
 
-    def get_fund_operations(self, ticker: str, session: Session | None = None) -> FundOperations | None:
+    @yahoo_operation
+    def get_fund_operations(self, ticker: str) -> FundOperations | None:
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
@@ -56,7 +69,10 @@ class YFinanceFundsRepository:
             return None
 
         normalized_ops = self._normalize_fund_operations(fund_info.fund_operations, ticker=ticker)
-        return FundOperations(**normalized_ops)
+        result = provider_model(FundOperations, normalized_ops, "funds FundOperations")
+        if not result.model_fields_set - {"index"}:
+            raise ProviderContractError("Fund operations contain an identifier but no recognized operation metrics")
+        return result
 
     def _normalize_fund_operations(self, ops, ticker: str | None = None) -> dict:
         """Normalize fund operations dictionary to native types.
@@ -114,25 +130,28 @@ class YFinanceFundsRepository:
 
         return {str(k): to_native(v) for k, v in ops.items()}
 
-    def get_fund_overview(self, ticker: str, session: Session | None = None) -> FundOverview | None:
+    @yahoo_operation
+    def get_fund_overview(self, ticker: str) -> FundOverview | None:
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
             return None
         if not hasattr(fund_info, "fund_overview"):
             return None
-        return FundOverview(**require_mapping(fund_info.fund_overview, f"fund overview for {ticker}"))
+        return provider_model(FundOverview, fund_info.fund_overview, "funds FundOverview")
 
-    def get_fund_top_holdings(self, ticker: str, session: Session | None = None) -> list[FundTopHolding]:
+    @yahoo_operation
+    def get_fund_top_holdings(self, ticker: str) -> list[FundTopHolding]:
         """Retrieve fund top holdings for a ticker.
 
         Args:
             ticker: Fund ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of fund top holdings.
         """
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
@@ -140,57 +159,53 @@ class YFinanceFundsRepository:
         if not hasattr(fund_info, "top_holdings"):
             return []
         records = dataframe_records(fund_info.top_holdings, f"top fund holdings for {ticker}")
-        return [FundTopHolding(**row) for row in records]
+        return [decode_model(FundTopHolding, row, "funds FundTopHolding") for row in records]
 
-    def get_fund_bond_holdings(self, ticker: str, session: Session | None = None) -> list[FundBondHolding]:
+    @yahoo_operation
+    def get_fund_bond_holdings(self, ticker: str) -> list[FundBondHolding]:
         """Retrieve fund bond holdings for a ticker.
 
         Args:
             ticker: Fund ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of fund bond holdings.
         """
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
             return []
         df = getattr(fund_info, "bond_holdings", None)
-        if df is None or (hasattr(df, "empty") and df.empty):
-            return []
-        transposed = df.transpose()
-        reset_df = transposed.reset_index()
-        return [FundBondHolding(**row) for row in reset_df.to_dict(orient="records")]
+        records = dataframe_records(df, f"fund holdings for {ticker}", transpose=True)
+        return [decode_model(FundBondHolding, row, "funds FundBondHolding") for row in records]
 
-    def get_fund_equity_holdings(self, ticker: str, session: Session | None = None) -> list[FundEquityHolding]:
+    @yahoo_operation
+    def get_fund_equity_holdings(self, ticker: str) -> list[FundEquityHolding]:
         """Retrieve fund equity holdings for a ticker.
 
         Args:
             ticker: Fund ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of fund equity holdings.
         """
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
             return []
         df = getattr(fund_info, "equity_holdings", None)
-        if df is None or (hasattr(df, "empty") and df.empty):
-            return []
-        transposed = df.transpose()
-        reset_df = transposed.reset_index()
-        return [FundEquityHolding(**row) for row in reset_df.to_dict(orient="records")]
+        records = dataframe_records(df, f"fund holdings for {ticker}", transpose=True)
+        return [decode_model(FundEquityHolding, row, "funds FundEquityHolding") for row in records]
 
-    def get_fund_asset_class_holdings(
-        self, ticker: str, session: Session | None = None
-    ) -> FundAssetClassHolding | None:
+    @yahoo_operation
+    def get_fund_asset_class_holdings(self, ticker: str) -> FundAssetClassHolding | None:
+        session = self.session
         fund_ticker = yf.Ticker(ticker, session=session)
         fund_info = fund_ticker.get_funds_data()
         if not fund_info:
             return None
         if not hasattr(fund_info, "asset_classes"):
             return None
-        return FundAssetClassHolding(**fund_info.asset_classes)
+        return provider_model(FundAssetClassHolding, fund_info.asset_classes, "funds FundAssetClassHolding")

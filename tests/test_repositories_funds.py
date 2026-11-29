@@ -2,13 +2,12 @@ from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from openmarkets.repositories.funds import YFinanceFundsRepository
 from openmarkets.schemas.funds import FundAssetClassHolding, FundSectorWeighting
 
 
-def test_get_fund_info(patch_yf_with_attributes):
+def test_get_fund_info(monkeypatch):
     """Test that repository correctly retrieves fund info."""
     info_data = {"symbol": "FND", "yield": 1.23}
 
@@ -16,7 +15,7 @@ def test_get_fund_info(patch_yf_with_attributes):
         return SimpleNamespace(info=info_data)
 
     yf_mock = type("YFinance", (), {"Ticker": ticker_factory})
-    pytest.MonkeyPatch().setattr("openmarkets.repositories.funds.yf", yf_mock)
+    monkeypatch.setattr("openmarkets.repositories.funds.yf", yf_mock)
 
     repo = YFinanceFundsRepository()
     res = repo.get_fund_info("FND")
@@ -84,7 +83,7 @@ def test_normalize_fund_operations_handles_numpy_and_series_and_to_dict(monkeypa
     assert hasattr(out, "index")
 
 
-def test_get_fund_overview_and_asset_classes_and_top_holdings_and_bond_equity_holdings(monkeypatch, fake_dataframe):
+def test_get_fund_overview_and_asset_classes_and_top_holdings_and_bond_equity_holdings(monkeypatch):
     """Test that repository retrieves fund overview, holdings, and asset class data."""
     repo = YFinanceFundsRepository()
 
@@ -101,8 +100,8 @@ def test_get_fund_overview_and_asset_classes_and_top_holdings_and_bond_equity_ho
 
     # provide data
     df_top = pd.DataFrame([{"Symbol": "A", "Name": "Alpha", "Holding Percent": 0.1}])
-    df_bond = fake_dataframe([{"index": "B", "Duration": 1.2, "Maturity": 5.0, "Credit Quality": 7}])
-    df_equity = fake_dataframe([{"index": "E", "Price/Earnings": 10.0}])
+    df_bond = pd.DataFrame({"B": {"Duration": 1.2, "Maturity": 5.0, "Credit Quality": 7}})
+    df_equity = pd.DataFrame({"E": {"Price/Earnings": 10.0}})
 
     fund_data = SimpleNamespace(
         fund_overview={"categoryName": "cat"},
@@ -127,10 +126,13 @@ def test_get_fund_overview_and_asset_classes_and_top_holdings_and_bond_equity_ho
     bond = repo.get_fund_bond_holdings("F")
     assert len(bond) == 1
     assert bond[0].fund == "B"
+    assert bond[0].duration == 1.2
+    assert bond[0].maturity == 5.0
 
     eq = repo.get_fund_equity_holdings("F")
     assert len(eq) == 1
     assert eq[0].fund == "E"
+    assert eq[0].price_to_earnings == 10.0
 
     ac = repo.get_fund_asset_class_holdings("F")
     assert isinstance(ac, FundAssetClassHolding)

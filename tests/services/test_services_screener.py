@@ -15,7 +15,7 @@ def test_screen_forwards_query_count_offset_and_session():
 
     service.search_screener_matches("day_gainers", count=10, offset=5)
 
-    repository.screen.assert_called_once_with("day_gainers", count=10, offset=5, session=service.session)
+    repository.screen.assert_called_once_with("day_gainers", count=10, offset=5)
 
 
 def test_screen_defaults_count_and_offset():
@@ -23,7 +23,7 @@ def test_screen_defaults_count_and_offset():
 
     service.search_screener_matches("most_actives")
 
-    repository.screen.assert_called_once_with("most_actives", count=25, offset=0, session=service.session)
+    repository.screen.assert_called_once_with("most_actives", count=25, offset=0)
 
 
 def test_screen_returns_repository_result():

@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from openmarkets.core.exceptions import APIError, DataUnavailableError, ProviderContractError
+from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
 from openmarkets.repositories.options import YFinanceOptionsRepository
 from openmarkets.schemas.options import OptionExpirationDate
 
@@ -141,8 +141,11 @@ def test_get_options_skew_various_cases(monkeypatch):
     repo = YFinanceOptionsRepository()
 
     # chain None
-    monkeypatch.setattr("openmarkets.repositories.options.yf.Ticker", lambda t, session=None: SimpleNamespace())
-    with pytest.raises(APIError):
+    monkeypatch.setattr(
+        "openmarkets.repositories.options.yf.Ticker",
+        lambda t, session=None: SimpleNamespace(option_chain=lambda expiry: None),
+    )
+    with pytest.raises(DataUnavailableError):
         repo.get_options_skew("A", "2020-01-01")
 
     # both empty
