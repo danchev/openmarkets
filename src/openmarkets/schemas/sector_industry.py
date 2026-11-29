@@ -158,7 +158,7 @@ class IndustryTopGrowthCompaniesEntry(BaseModel):
         alias="ytd return",
         allow_inf_nan=False,
     )
-    growth_estimate: float = Field(..., description="Growth Estimate", alias="growth estimate")
+    growth_estimate: float = Field(..., description="Growth Estimate", alias="growth estimate", allow_inf_nan=False)
 
     _normalize_missing = field_validator("name", "ytd_return", mode="before")(_nan_to_none)
 
@@ -176,7 +176,12 @@ class IndustryTopPerformingCompaniesEntry(BaseModel):
         alias="ytd return",
         allow_inf_nan=False,
     )
-    last_price: float = Field(..., description="Last Price", alias="last price")
-    target_price: float = Field(..., description="Target Price", alias="target price")
+    last_price: float = Field(..., description="Last Price", alias="last price", allow_inf_nan=False)
+    target_price: float | None = Field(
+        None,
+        description="Analyst target price, absent when unavailable",
+        alias="target price",
+        allow_inf_nan=False,
+    )
 
-    _normalize_missing = field_validator("name", "ytd_return", mode="before")(_nan_to_none)
+    _normalize_missing = field_validator("name", "ytd_return", "target_price", mode="before")(_nan_to_none)

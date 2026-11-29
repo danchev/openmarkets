@@ -156,3 +156,68 @@ async def test_regional_rankings_preserve_missing_labels_without_fabricating_dat
         failed = await client.call_tool(tool, {"industry": "software-application", "region": "GB"})
         # These service operations are uncached; malformed supplied values stay errors.
         assert failed.is_error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("target", [{}, {"target price": None}, {"target price": float("nan")}])
+async def test_regional_performance_keeps_uncovered_companies_in_schema_valid_results(monkeypatch, target):
+    frame = pd.DataFrame(
+        [{"name": None, "ytd return": None, "last price": 86.0, **target}],
+        index=pd.Index(["SWC.L"], name="symbol"),
+    )
+    monkeypatch.setattr("yfinance.Industry", lambda *a, **kw: SimpleNamespace(top_performing_companies=frame))
+    async with Client(create_mcp(Settings(modules="sector_industry", providers="yahoo"))) as client:
+        result = await client.call_tool(
+            "get_industry_top_performing_companies", {"industry": "software-application", "region": "GB"}
+        )
+        assert not result.is_error
+        assert result.structured_content == {
+            "result": [{"symbol": "SWC.L", "name": None, "ytd return": None, "last price": 86.0, "target price": None}]
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool,attribute,metrics,field,bad",
+    [
+        (
+            "get_industry_top_growth_companies",
+            "top_growth_companies",
+            {"growth estimate": 0.1},
+            "growth estimate",
+            float("nan"),
+        ),
+        (
+            "get_industry_top_performing_companies",
+            "top_performing_companies",
+            {"last price": 86.0, "target price": 1.8},
+            "last price",
+            float("nan"),
+        ),
+        (
+            "get_industry_top_performing_companies",
+            "top_performing_companies",
+            {"last price": 86.0, "target price": 1.8},
+            "target price",
+            float("inf"),
+        ),
+        (
+            "get_industry_top_performing_companies",
+            "top_performing_companies",
+            {"last price": 86.0, "target price": 1.8},
+            "target price",
+            "invalid-number",
+        ),
+    ],
+)
+async def test_regional_rankings_reject_invalid_metrics_before_json_serialization(
+    monkeypatch, tool, attribute, metrics, field, bad
+):
+    frame = pd.DataFrame(
+        [{"name": None, "ytd return": None, **metrics, field: bad}],
+        index=pd.Index(["EXAMPLE.L"], name="symbol"),
+    )
+    monkeypatch.setattr("yfinance.Industry", lambda *a, **kw: SimpleNamespace(**{attribute: frame}))
+    async with Client(create_mcp(Settings(modules="sector_industry", providers="yahoo"))) as client:
+        result = await client.call_tool(tool, {"industry": "software-application", "region": "GB"})
+        assert result.is_error
