@@ -55,7 +55,10 @@ class ScreenerService(ServiceAdapter):
     @tool
     def search_screener_matches(
         self,
-        query: PredefinedScreen,
+        query: Annotated[
+            PredefinedScreen,
+            Field(description="Predefined Yahoo screen identifier, not free text; choose a value from the enum."),
+        ],
         count: Annotated[int, Field(ge=1, le=250)] = 25,
         offset: Annotated[int, Field(ge=0)] = 0,
     ) -> ScreenerResult:
@@ -64,14 +67,11 @@ class ScreenerService(ServiceAdapter):
         mutual funds - for example the current day's top gainers, the most
         actively traded stocks, or top-performing ETFs.
 
+        The query is a predefined screen identifier, not free text or a ticker.
+        Discover supported identifiers in the input schema's query enum.
+
         Args:
-            query (str): Name of a predefined screen. One of: aggressive_small_caps,
-                bond_etfs, conservative_foreign_funds, day_gainers, day_losers,
-                growth_technology_stocks, high_yield_bond, most_actives,
-                most_shorted_stocks, portfolio_anchors, small_cap_gainers,
-                solid_large_growth_funds, solid_midcap_growth_funds, technology_etfs,
-                top_etfs_us, top_mutual_funds, top_performing_etfs,
-                undervalued_growth_stocks, undervalued_large_caps.
+            query (str): Predefined screen identifier; supported values are enumerated in the input schema.
             count (int, optional): Maximum number of results to return. Defaults to 25.
                 Must be positive; Yahoo caps this at 250.
             offset (int, optional): Number of results to skip, for pagination. Defaults to 0.
