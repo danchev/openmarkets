@@ -7,12 +7,12 @@
     "url": "https://github.com/danchev/openmarkets",
     "source": "github"
   },
-  "version": "0.1.0b3",
+  "version": "0.1.0b4",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "openmarkets",
-      "version": "0.1.0b3",
+      "version": "0.1.0b4",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -21,7 +21,7 @@
         {
           "type": "named",
           "name": "--with",
-          "value": "openmarkets==0.1.0b3"
+          "value": "openmarkets==0.1.0b4"
         }
       ]
     }
