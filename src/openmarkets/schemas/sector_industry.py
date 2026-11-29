@@ -151,9 +151,16 @@ class IndustryTopGrowthCompaniesEntry(BaseModel):
     """
 
     symbol: str = Field(..., description="Company ticker symbol")
-    name: str = Field(..., description="Company name")
-    ytd_return: float = Field(..., description="Year-to-date return", alias="ytd return")
+    name: str | None = Field(None, description="Company name, absent for some regional listings")
+    ytd_return: float | None = Field(
+        None,
+        description="Year-to-date return, absent for some regional listings",
+        alias="ytd return",
+        allow_inf_nan=False,
+    )
     growth_estimate: float = Field(..., description="Growth Estimate", alias="growth estimate")
+
+    _normalize_missing = field_validator("name", "ytd_return", mode="before")(_nan_to_none)
 
 
 class IndustryTopPerformingCompaniesEntry(BaseModel):
@@ -162,7 +169,14 @@ class IndustryTopPerformingCompaniesEntry(BaseModel):
     """
 
     symbol: str = Field(..., description="Company ticker symbol")
-    name: str = Field(..., description="Company name")
-    ytd_return: float = Field(..., description="Year-to-date return", alias="ytd return")
+    name: str | None = Field(None, description="Company name, absent for some regional listings")
+    ytd_return: float | None = Field(
+        None,
+        description="Year-to-date return, absent for some regional listings",
+        alias="ytd return",
+        allow_inf_nan=False,
+    )
     last_price: float = Field(..., description="Last Price", alias="last price")
     target_price: float = Field(..., description="Target Price", alias="target price")
+
+    _normalize_missing = field_validator("name", "ytd_return", mode="before")(_nan_to_none)

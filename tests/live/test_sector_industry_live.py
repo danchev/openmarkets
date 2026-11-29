@@ -134,3 +134,13 @@ def test_region_scoping_returns_different_companies_against_real_api():
     us_symbols = {entry.symbol for entry in us_companies}
     gb_symbols = {entry.symbol for entry in gb_companies}
     assert us_symbols != gb_symbols
+
+
+def test_regional_growth_and_performance_listings_preserve_partial_data():
+    service = SectorIndustryService()
+    for operation in (service.get_industry_top_growth_companies, service.get_industry_top_performing_companies):
+        rows = operation("software-application", region="GB")
+        assert rows, "Need actual regional observations, not an empty success"
+        assert all(row.symbol for row in rows)
+        # Missing names/returns are legitimate provider omissions, not zero.
+        assert all(row.ytd_return is None or isinstance(row.ytd_return, float) for row in rows)

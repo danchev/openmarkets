@@ -123,3 +123,36 @@ async def test_malformed_fund_singletons_are_errors_over_mcp(monkeypatch, method
         assert not recovered.is_error
         assert expected in recovered.content[0].text
         assert fetch.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool,attribute,metrics",
+    [
+        ("get_industry_top_growth_companies", "top_growth_companies", {"growth estimate": 49.0}),
+        (
+            "get_industry_top_performing_companies",
+            "top_performing_companies",
+            {"last price": 448.5, "target price": 6.7},
+        ),
+    ],
+)
+async def test_regional_rankings_preserve_missing_labels_without_fabricating_data(
+    monkeypatch, tool, attribute, metrics
+):
+    frame = pd.DataFrame(
+        [{"name": None, "ytd return": float("nan"), **metrics}], index=pd.Index(["EXAMPLE.L"], name="symbol")
+    )
+    monkeypatch.setattr("yfinance.Industry", lambda *a, **kw: SimpleNamespace(**{attribute: frame}))
+    async with Client(create_mcp(Settings(modules="sector_industry", providers="yahoo"))) as client:
+        result = await client.call_tool(tool, {"industry": "software-application", "region": "GB"})
+        assert not result.is_error
+        row = result.structured_content["result"][0]
+        assert row["symbol"] == "EXAMPLE.L"
+        assert row["name"] is None and row["ytd return"] is None
+        for name, value in metrics.items():
+            assert row[name] == value
+        frame["ytd return"] = ["invalid-number"]
+        failed = await client.call_tool(tool, {"industry": "software-application", "region": "GB"})
+        # These service operations are uncached; malformed supplied values stay errors.
+        assert failed.is_error
