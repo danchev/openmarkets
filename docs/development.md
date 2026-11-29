@@ -98,6 +98,34 @@ Conflicting resources raise `ValueError`; custom duck-typed repositories need no
 resource interface. See [API contracts](api.md#provider-and-calculation-contracts)
 for error semantics, financial assumptions, and resource lifecycle.
 
+## Reproducible live audits
+
+Record one explicit argument set for every tool with optional parameters:
+
+```bash
+uv run --frozen python scripts/audit_optional_parameters.py --report /tmp/optional-audit.json
+```
+
+The full-server audit discovers parameters from MCP schemas and records server
+identity, timestamps, arguments, responses, failures, and schema checks. It
+distinguishes explicit defaults from non-default values. Selected assertions
+check observation ordering, limit bounds, option moneyness, SEC form filtering,
+and field projection. Overview comparisons record US and GB snapshots without
+interpreting identical global data as country-specific coverage. One argument
+set per tool does not establish exhaustive semantic or numerical correctness.
+
+For independent numerical checks on captured live observations:
+
+```bash
+uv run --frozen pytest tests/live/test_portfolio_independent_values_live.py tests/live/test_indicator_values_live.py -m live -o addopts=""
+```
+
+Portfolio checks save the input price CSV under pytest's temporary directory and
+replay that snapshot through MCP. Separate formulas and ledgers check risk,
+correlation, factor loadings, allocations, and backtests. Indicator checks compare
+actual source observations with pandas calculations. These validate calculations
+on Yahoo/WSJ data, not agreement with an independent market-data source.
+
 ## Dependencies
 
 Keep installations reproducible with `uv.lock`; update dependencies explicitly.

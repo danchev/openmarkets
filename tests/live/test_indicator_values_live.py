@@ -85,5 +85,14 @@ def test_indicator_values_match_live_source_observations(source):
                 assert [getattr(point, column) for column in expected.columns] == pytest.approx(
                     row.to_numpy(), rel=1e-10, abs=1e-10
                 )
+        volatility = service.get_volatility_metrics("AAPL", period="6mo", source=source, annualization_factor=365)
+        history = observations[-1]
+        closes = pd.Series([bar.close for bar in history.data_points], dtype=float)
+        changes = closes.pct_change(fill_method=None).dropna()
+        expected_daily = changes.std(ddof=1)
+        assert volatility["daily_volatility"] == pytest.approx(expected_daily, rel=1e-10)
+        assert volatility["annualized_volatility"] == pytest.approx(expected_daily * 365**0.5, rel=1e-10)
+        assert volatility["annualization_factor"] == 365
+        assert volatility["total_trading_days"] == len(changes)
     finally:
         runtime.close()
