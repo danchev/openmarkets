@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from openmarkets.core.exceptions import DataUnavailableError, ProviderUnavailableError
 from openmarkets.core.fred import FRED_SERIES_CATALOG, fetch_fred_timeseries
 
 
@@ -40,7 +41,7 @@ def test_fetch_fred_timeseries_http_error():
     resp_mock.status_code = 404
     session_mock.get.return_value = resp_mock
 
-    with pytest.raises(ValueError, match="HTTP 404"):
+    with pytest.raises(DataUnavailableError, match="HTTP 404"):
         fetch_fred_timeseries("INVALID_SERIES", session=session_mock)
 
 
@@ -48,7 +49,7 @@ def test_fetch_fred_timeseries_network_error():
     session_mock = Mock()
     session_mock.get.side_effect = ConnectionError("Network unreachable")
 
-    with pytest.raises(ValueError, match="Failed to fetch"):
+    with pytest.raises(ProviderUnavailableError, match="upstream request failed"):
         fetch_fred_timeseries("CPIAUCSL", session=session_mock)
 
 
@@ -59,5 +60,5 @@ def test_fetch_fred_timeseries_empty():
     resp_mock.text = "observation_date,CPIAUCSL\n"
     session_mock.get.return_value = resp_mock
 
-    with pytest.raises(ValueError, match="Empty or invalid response"):
+    with pytest.raises(DataUnavailableError, match="No observations"):
         fetch_fred_timeseries("CPIAUCSL", session=session_mock)

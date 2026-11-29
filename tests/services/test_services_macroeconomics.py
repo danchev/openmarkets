@@ -85,28 +85,28 @@ def test_macroeconomics_service_delegation():
     svc = MacroeconomicsService(repository=repo_mock)
 
     assert svc.get_cpi_inflation(limit=24) == mock_cpi
-    repo_mock.get_cpi.assert_called_with(limit=24, session=svc.session)
+    repo_mock.get_cpi.assert_called_with(limit=24)
 
     assert svc.get_pce_inflation(limit=24) == mock_pce
-    repo_mock.get_pce.assert_called_with(limit=24, session=svc.session)
+    repo_mock.get_pce.assert_called_with(limit=24)
 
     assert svc.get_employment_indicators(limit=24) == mock_emp
-    repo_mock.get_employment.assert_called_with(limit=24, session=svc.session)
+    repo_mock.get_employment.assert_called_with(limit=24)
 
     assert svc.get_interest_rates_telemetry(limit=30) == mock_rates
-    repo_mock.get_interest_rates.assert_called_with(limit=30, session=svc.session)
+    repo_mock.get_interest_rates.assert_called_with(limit=30)
 
     assert svc.get_gdp_growth(limit=20) == mock_gdp
-    repo_mock.get_gdp.assert_called_with(limit=20, session=svc.session)
+    repo_mock.get_gdp.assert_called_with(limit=20)
 
     assert svc.get_money_supply_and_fed_balance_sheet(limit=24) == mock_liq
-    repo_mock.get_liquidity.assert_called_with(limit=24, session=svc.session)
+    repo_mock.get_liquidity.assert_called_with(limit=24)
 
     assert svc.get_inflation_expectations(limit=30) == mock_exp
-    repo_mock.get_inflation_expectations.assert_called_with(limit=30, session=svc.session)
+    repo_mock.get_inflation_expectations.assert_called_with(limit=30)
 
     assert svc.get_financial_stress_and_credit_spreads(limit=30) == mock_stress
-    repo_mock.get_financial_stress.assert_called_with(limit=30, session=svc.session)
+    repo_mock.get_financial_stress.assert_called_with(limit=30)
 
     assert svc.get_macroeconomic_series("CPIAUCSL", limit=50) == mock_series
-    repo_mock.get_series.assert_called_with(series_id="CPIAUCSL", limit=50, session=svc.session)
+    repo_mock.get_series.assert_called_with(series_id="CPIAUCSL", limit=50)

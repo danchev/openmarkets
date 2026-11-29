@@ -2,12 +2,15 @@
 
 import json
 import logging
+import math
+from datetime import datetime, timezone
 from typing import Any
 
 from curl_cffi.requests import Session
 
 from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.core.http import get_session, retry_with_backoff
+from openmarkets.core.provider import provider_operation
 
 logger = logging.getLogger(__name__)
 
@@ -265,12 +268,159 @@ TIMEFRAME_MAP: dict[str, str] = {
 }
 
 
+def decode_wsj_series(
+    response: dict[str, Any],
+    index: int = 0,
+    *,
+    series_id: str | None = None,
+    required: bool | None = None,
+    fields: tuple[str, ...] | None = None,
+) -> tuple[list[int], list[list[float | None]]]:
+    """Decode aligned UTC millisecond ticks and numeric rows from one series.
+
+    Empty responses and absent optional indicator series are empty data. A
+    present series must have one row per timestamp; truncating with zip would
+    conceal corruption. Null values remain missing rather than becoming zero.
+    """
+    if not isinstance(response, dict) or "TimeInfo" not in response or "Series" not in response:
+        raise ProviderContractError("WSJ response must contain TimeInfo and Series")
+    time_info = response["TimeInfo"]
+    series = response["Series"]
+    if not isinstance(time_info, dict) or not isinstance(series, list):
+        raise ProviderContractError("WSJ TimeInfo must be an object and Series must be a list")
+    ticks = time_info.get("Ticks", [])
+    if not isinstance(ticks, list):
+        raise ProviderContractError("WSJ Ticks must be a list")
+    if any(isinstance(t, bool) or not isinstance(t, int) for t in ticks):
+        raise ProviderContractError("WSJ timestamps must be integer UTC milliseconds")
+    try:
+        for tick in ticks:
+            datetime.fromtimestamp(tick / 1000, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError) as exc:
+        raise ProviderContractError("WSJ timestamp is outside the supported date range") from exc
+    if any(left >= right for left, right in zip(ticks, ticks[1:], strict=False)):
+        raise ProviderContractError("WSJ timestamps must be unique and increasing")
+    if any(not isinstance(item, dict) for item in series):
+        raise ProviderContractError("WSJ series must be objects")
+    required = index == 0 if required is None else required
+    requested_id = series_id or ("s1" if index == 0 else None)
+    if requested_id is not None and any("SeriesId" in item for item in series):
+        matches = [offset for offset, item in enumerate(series) if item.get("SeriesId") == requested_id]
+        if len(matches) > 1:
+            raise ProviderContractError(f"Duplicate WSJ series identifier {requested_id}")
+        index = matches[0] if matches else len(series)
+    if index >= len(series):
+        if ticks and required:
+            raise ProviderContractError(f"WSJ response is missing requested series {requested_id or index}")
+        return [], []
+    selected = series[index]
+    if not isinstance(selected, dict) or not isinstance(selected.get("DataPoints"), list):
+        raise ProviderContractError("WSJ series must contain a DataPoints list")
+    rows = selected["DataPoints"]
+    if len(rows) != len(ticks):
+        raise ProviderContractError("WSJ timestamps and observations have different lengths")
+    decoded: list[list[float | None]] = []
+    for row in rows:
+        if row is None:
+            decoded.append([])
+            continue
+        if not isinstance(row, list):
+            raise ProviderContractError("WSJ observations must be lists or null")
+        if any(value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))) for value in row):
+            raise ProviderContractError("WSJ observations must contain finite numbers or null")
+        try:
+            finite = all(value is None or math.isfinite(value) for value in row)
+        except OverflowError as exc:
+            raise ProviderContractError("WSJ observation exceeds the supported numeric range") from exc
+        if not finite:
+            raise ProviderContractError("WSJ observations must contain finite numbers or null")
+        decoded.append(row)
+    if fields is not None:
+        layout = selected.get("DataTypes")
+        if layout is not None and (
+            not isinstance(layout, list)
+            or not all(isinstance(field, str) for field in layout)
+            or len(set(layout)) != len(layout)
+            or any(field not in layout for field in fields)
+        ):
+            raise ProviderContractError("WSJ series does not identify the requested fields")
+        extracted: list[list[float | None]] = []
+        for row in decoded:
+            if not row:
+                extracted.append([])
+                continue
+            if len(row) != len(layout if layout is not None else fields):
+                raise ProviderContractError("WSJ row does not match the requested field layout")
+            extracted.append([row[layout.index(field)] for field in fields] if layout is not None else row)
+        decoded = extracted
+    return ticks, decoded
+
+
+def decode_wsj_bars(response: dict[str, Any], *, intraday: bool = False, volume: bool = False) -> list[dict[str, Any]]:
+    """Normalize provider OHLC/Last rows once for all financial asset classes.
+
+    Named DataTypes take precedence over positions. Older unnamed responses
+    support exactly four OHLC values or one Last value. Missing closes are
+    omitted; malformed widths and contradictory field metadata fail visibly.
+    """
+    ticks, rows = decode_wsj_series(response)
+    _, volumes = decode_wsj_series(response, 1, series_id="i3", required=False) if volume else ([], [])
+    series = response["Series"]
+    base = next((item for item in series if item.get("SeriesId") == "s1"), series[0] if series else {})
+    datatypes = base.get("DataTypes")
+    if datatypes is not None and (
+        not isinstance(datatypes, list)
+        or not datatypes
+        or not all(isinstance(field, str) for field in datatypes)
+        or len(datatypes) != len(set(datatypes))
+        or "Last" not in datatypes
+    ):
+        raise ProviderContractError("WSJ price series must identify unique fields including Last")
+    bars: list[dict[str, Any]] = []
+    for offset, (timestamp, values) in enumerate(zip(ticks, rows, strict=True)):
+        if not values:
+            continue
+        fields = (
+            datatypes if datatypes is not None else (["Last"] if len(values) == 1 else ["Open", "High", "Low", "Last"])
+        )
+        if len(values) != len(fields):
+            raise ProviderContractError("WSJ price row does not match its field layout")
+        quote = dict(zip(fields, values, strict=True))
+        if quote["Last"] is None:
+            continue
+        instant = datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc)
+        record = {
+            "timestamp": timestamp,
+            "date": instant.isoformat() if intraday else instant.date().isoformat(),
+            "open": quote.get("Open"),
+            "high": quote.get("High"),
+            "low": quote.get("Low"),
+            "close": quote["Last"],
+        }
+        if volume:
+            numeric_volume = wsj_values_at(volumes, offset)
+            record["volume"] = numeric_volume[0] if numeric_volume is not None else None
+        bars.append(record)
+    return bars
+
+
 def normalize_wsj_timeframe(timeframe: str) -> str:
     """Normalize human timeframe strings (e.g. '1y', '1mo', '5y') to WSJ ISO durations."""
     norm = timeframe.strip().upper()
     return TIMEFRAME_MAP.get(norm, timeframe)
 
 
+def wsj_values_at(rows: list[list[float | None]], index: int, width: int = 1) -> tuple[float, ...] | None:
+    """Return a complete numeric row prefix, or absence for missing values."""
+    if index >= len(rows) or len(rows[index]) < width:
+        return None
+    values = rows[index][:width]
+    if any(value is None for value in values):
+        return None
+    return tuple(float(value) for value in values if value is not None)
+
+
+@provider_operation
 @retry_with_backoff(retries=3, initial_delay=0.5, backoff_factor=2.0)
 def fetch_wsj_timeseries(
     wsj_key: str,
@@ -279,6 +429,7 @@ def fetch_wsj_timeseries(
     datatypes: list[str] | None = None,
     indicators: list[dict[str, Any]] | None = None,
     session: Session | None = None,
+    extended_hours: bool = True,
 ) -> dict[str, Any]:
     """Fetch timeseries data from WSJ Michelangelo API.
 
@@ -328,8 +479,8 @@ def fetch_wsj_timeseries(
         "IncludeClosedSlots": False,
         "IncludeOfficialClose": True,
         "InjectOpen": False,
-        "ShowPreMarket": True,
-        "ShowAfterHours": True,
+        "ShowPreMarket": extended_hours,
+        "ShowAfterHours": extended_hours,
         "UseExtendedTimeFrame": True,
         "WantPriorClose": False,
         "IncludeCurrentQuotes": False,
@@ -349,7 +500,6 @@ def fetch_wsj_timeseries(
         WSJ_TIMESERIES_URL,
         headers=headers,
         params=params,
-        timeout=15.0,
     )
     response.raise_for_status()
     data = response.json()

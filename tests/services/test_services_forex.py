@@ -22,7 +22,7 @@ def test_forex_service_get_quote():
     svc = ForexService(repository=mock_repo)
     result = svc.get_forex_quote("EURUSD")
     assert result == mock_quote
-    mock_repo.get_forex_quote.assert_called_once_with(pair="EURUSD", session=svc.session)
+    mock_repo.get_forex_quote.assert_called_once_with(pair="EURUSD")
 
 
 def test_forex_service_get_history():
@@ -41,7 +41,6 @@ def test_forex_service_get_history():
         pair="USDJPY",
         timeframe="P1M",
         step="P1D",
-        session=svc.session,
     )
 
 
@@ -52,7 +51,7 @@ def test_forex_service_get_major_currencies():
     svc = ForexService(repository=mock_repo)
     result = svc.get_major_currencies()
     assert result == []
-    mock_repo.get_major_currencies.assert_called_once_with(session=svc.session)
+    mock_repo.get_major_currencies.assert_called_once_with()
 
 
 def test_forex_service_get_dollar_index_dxy():
@@ -71,4 +70,4 @@ def test_forex_service_get_dollar_index_dxy():
     svc = ForexService(repository=mock_repo)
     result = svc.get_dollar_index_dxy()
     assert result == mock_quote
-    mock_repo.get_dollar_index_dxy.assert_called_once_with(session=svc.session)
+    mock_repo.get_dollar_index_dxy.assert_called_once_with()

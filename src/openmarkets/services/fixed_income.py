@@ -4,18 +4,19 @@ from typing import Annotated
 
 from curl_cffi.requests import Session
 
-from openmarkets.core.cache import cached
-from openmarkets.core.http import get_session
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.repositories.fixed_income import FixedIncomeRepository, WSJFixedIncomeRepository
 from openmarkets.schemas.fixed_income import (
     FixedIncomeHistory,
     GlobalSovereignYields,
     TreasuryYieldCurve,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class FixedIncomeService(ToolRegistrationMixin):
+class FixedIncomeService(ServiceAdapter):
     """Service layer for fixed income, sovereign debt, and yield curve analytics.
 
     Provides methods to retrieve the US Treasury yield curve snapshot,
@@ -27,6 +28,8 @@ class FixedIncomeService(ToolRegistrationMixin):
         self,
         repository: FixedIncomeRepository | None = None,
         session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
     ) -> None:
         """Initialize the FixedIncomeService.
 
@@ -34,25 +37,29 @@ class FixedIncomeService(ToolRegistrationMixin):
             repository: Repository instance for data access. Defaults to WSJFixedIncomeRepository.
             session: HTTP session for requests.
         """
-        self.repository: FixedIncomeRepository = repository or WSJFixedIncomeRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else WSJFixedIncomeRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests."""
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> FixedIncomeRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_treasury_yield_curve(self) -> TreasuryYieldCurve:
         """Retrieve the complete US Treasury yield curve snapshot across all benchmark maturities (1M to 30Y).
 
         Includes calculated 2Y/10Y and 3M/10Y basis point spreads and yield curve inversion status.
         """
-        return self.repository.get_treasury_yield_curve(session=self.session)
+        return self.repository.get_treasury_yield_curve()
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_global_sovereign_yields(self) -> GlobalSovereignYields:
         """Retrieve benchmark 10-year sovereign bond yields across major global economies.
 
@@ -62,10 +69,10 @@ class FixedIncomeService(ToolRegistrationMixin):
         Returns:
             Snapshot of global 10-year sovereign benchmark yields and yield differentials.
         """
-        return self.repository.get_global_sovereign_yields(session=self.session)
+        return self.repository.get_global_sovereign_yields()
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_treasury_yield_history(
         self,
         maturity: Annotated[
@@ -80,7 +87,6 @@ class FixedIncomeService(ToolRegistrationMixin):
             maturity=maturity,
             timeframe=timeframe,
             step=step,
-            session=self.session,
         )
 
 

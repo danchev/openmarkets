@@ -1,5 +1,7 @@
 """Pydantic schemas for Foreign Exchange (Forex) and Currency pairs."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -17,6 +19,9 @@ class ForexHistoryPoint(BaseModel):
 class ForexQuote(BaseModel):
     """Real-time or latest exchange rate quote for a currency pair."""
 
+    source: Literal["wsj"] = "wsj"
+    adjustment: Literal["wsj_native"] = "wsj_native"
+
     pair: str = Field(description="Currency pair symbol (e.g. 'EURUSD', 'USDJPY', 'DXY')")
     name: str = Field(description="Descriptive name (e.g. 'EUR/USD')")
     rate: float = Field(description="Latest exchange rate")
@@ -28,6 +33,9 @@ class ForexQuote(BaseModel):
 
 class ForexHistory(BaseModel):
     """Historical timeseries for a currency pair."""
+
+    source: Literal["wsj"] = "wsj"
+    adjustment: Literal["wsj_native"] = "wsj_native"
 
     pair: str = Field(description="Currency pair symbol")
     name: str = Field(description="Descriptive name")

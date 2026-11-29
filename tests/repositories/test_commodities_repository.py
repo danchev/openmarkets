@@ -1,6 +1,6 @@
 """Unit tests for WSJCommoditiesRepository."""
 
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from openmarkets.repositories.commodities import WSJCommoditiesRepository
 
@@ -58,7 +58,10 @@ def test_get_energy_quotes():
 
 def test_get_commodity_history_empty():
     repo = WSJCommoditiesRepository()
-    with patch("openmarkets.repositories.commodities.fetch_wsj_timeseries", return_value={}):
+    with patch(
+        "openmarkets.repositories.commodities.fetch_wsj_timeseries",
+        return_value={"TimeInfo": {"Ticks": []}, "Series": []},
+    ):
         history = repo.get_commodity_history("WHEAT")
         assert history.data_points == []
 
@@ -89,9 +92,11 @@ def test_get_softs_quotes():
 
 
 def test_get_fertilizer_index():
-    repo = WSJCommoditiesRepository()
+    from openmarkets.repositories.greenmarkets import GreenMarketsRepository
+
     mock_data = [{"data": [[1616457600000, 750.25], [1617062400000, 755.50]]}]
-    mock_resp = patch("openmarkets.repositories.commodities.get_session").start().return_value
+    mock_resp = Mock()
+    repo = GreenMarketsRepository(session=mock_resp)
     mock_resp.get.return_value.status_code = 200
     mock_resp.get.return_value.json.return_value = mock_data
 

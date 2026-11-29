@@ -3,10 +3,9 @@
 from datetime import date
 from typing import Protocol
 
-from curl_cffi.requests import Session
-
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
 from openmarkets.core.fred import FRED_SERIES_CATALOG, fetch_fred_timeseries
+from openmarkets.core.provider import ProviderAdapter, provider_operation
 from openmarkets.schemas.macroeconomics import (
     EmploymentSummary,
     FinancialStressSummary,
@@ -24,28 +23,26 @@ from openmarkets.schemas.macroeconomics import (
 class MacroeconomicsRepository(Protocol):
     """Structural protocol for macroeconomic telemetry data access."""
 
-    def get_series(self, series_id: str, limit: int = 50, session: Session | None = None) -> MacroeconomicSeries: ...
+    def get_series(self, series_id: str, limit: int = 50) -> MacroeconomicSeries: ...
 
-    def get_cpi(self, limit: int = 24, session: Session | None = None) -> InflationSummary: ...
+    def get_cpi(self, limit: int = 24) -> InflationSummary: ...
 
-    def get_pce(self, limit: int = 24, session: Session | None = None) -> PCESummary: ...
+    def get_pce(self, limit: int = 24) -> PCESummary: ...
 
-    def get_employment(self, limit: int = 24, session: Session | None = None) -> EmploymentSummary: ...
+    def get_employment(self, limit: int = 24) -> EmploymentSummary: ...
 
-    def get_interest_rates(self, limit: int = 30, session: Session | None = None) -> InterestRatesSummary: ...
+    def get_interest_rates(self, limit: int = 30) -> InterestRatesSummary: ...
 
-    def get_gdp(self, limit: int = 20, session: Session | None = None) -> GDPSummary: ...
+    def get_gdp(self, limit: int = 20) -> GDPSummary: ...
 
-    def get_liquidity(self, limit: int = 24, session: Session | None = None) -> LiquiditySummary: ...
+    def get_liquidity(self, limit: int = 24) -> LiquiditySummary: ...
 
-    def get_inflation_expectations(
-        self, limit: int = 30, session: Session | None = None
-    ) -> InflationExpectationsSummary: ...
+    def get_inflation_expectations(self, limit: int = 30) -> InflationExpectationsSummary: ...
 
-    def get_financial_stress(self, limit: int = 30, session: Session | None = None) -> FinancialStressSummary: ...
+    def get_financial_stress(self, limit: int = 30) -> FinancialStressSummary: ...
 
 
-class FREDMacroeconomicsRepository:
+class FREDMacroeconomicsRepository(ProviderAdapter):
     """Macroeconomics repository backed by Federal Reserve Economic Data (FRED)."""
 
     @staticmethod
@@ -80,8 +77,10 @@ class FREDMacroeconomicsRepository:
             return None
         return round(((latest.value / prior.value) - 1.0) * 100, 2)
 
-    def get_series(self, series_id: str, limit: int = 50, session: Session | None = None) -> MacroeconomicSeries:
+    @provider_operation
+    def get_series(self, series_id: str, limit: int = 50) -> MacroeconomicSeries:
         """Fetch timeseries observations for any arbitrary FRED series identifier."""
+        session = self.session
         norm_id = series_id.strip().upper()
         raw_pts = fetch_fred_timeseries(norm_id, session=session)
         meta = FRED_SERIES_CATALOG.get(
@@ -102,8 +101,10 @@ class FREDMacroeconomicsRepository:
             data_points=truncated,
         )
 
-    def get_cpi(self, limit: int = 24, session: Session | None = None) -> InflationSummary:
+    @provider_operation
+    def get_cpi(self, limit: int = 24) -> InflationSummary:
         """Retrieve Consumer Price Index (CPI) and Core CPI with YoY calculations."""
+        session = self.session
         raw_headline = fetch_fred_timeseries("CPIAUCSL", session=session)
         raw_core = fetch_fred_timeseries("CPILFESL", session=session)
 
@@ -124,8 +125,10 @@ class FREDMacroeconomicsRepository:
             core_cpi_history=self._history(core_pts, limit),
         )
 
-    def get_pce(self, limit: int = 24, session: Session | None = None) -> PCESummary:
+    @provider_operation
+    def get_pce(self, limit: int = 24) -> PCESummary:
         """Retrieve Core PCE Inflation Price Index (the Fed's primary inflation gauge)."""
+        session = self.session
         raw_pce = fetch_fred_timeseries("PCEPILFE", session=session)
         pce_pts = self._points(raw_pce, "PCEPILFE")
 
@@ -139,8 +142,10 @@ class FREDMacroeconomicsRepository:
             history=self._history(pce_pts, limit),
         )
 
-    def get_employment(self, limit: int = 24, session: Session | None = None) -> EmploymentSummary:
+    @provider_operation
+    def get_employment(self, limit: int = 24) -> EmploymentSummary:
         """Retrieve Unemployment Rate and Nonfarm Payrolls labor market telemetry."""
+        session = self.session
         raw_unrate = fetch_fred_timeseries("UNRATE", session=session)
         raw_payems = fetch_fred_timeseries("PAYEMS", session=session)
 
@@ -161,8 +166,10 @@ class FREDMacroeconomicsRepository:
             payrolls_history=self._history(pay_pts, limit),
         )
 
-    def get_interest_rates(self, limit: int = 30, session: Session | None = None) -> InterestRatesSummary:
+    @provider_operation
+    def get_interest_rates(self, limit: int = 30) -> InterestRatesSummary:
         """Retrieve Effective Federal Funds Rate (EFFR) and SOFR benchmark interest rates."""
+        session = self.session
         raw_dff = fetch_fred_timeseries("DFF", session=session)
         raw_sofr = fetch_fred_timeseries("SOFR", session=session)
 
@@ -178,8 +185,10 @@ class FREDMacroeconomicsRepository:
             sofr_history=self._history(sofr_pts, limit),
         )
 
-    def get_gdp(self, limit: int = 20, session: Session | None = None) -> GDPSummary:
+    @provider_operation
+    def get_gdp(self, limit: int = 20) -> GDPSummary:
         """Retrieve Real and Nominal Gross Domestic Product (GDP) timeseries."""
+        session = self.session
         raw_real = fetch_fred_timeseries("GDPC1", session=session)
         raw_nom = fetch_fred_timeseries("GDP", session=session)
 
@@ -202,8 +211,10 @@ class FREDMacroeconomicsRepository:
             nominal_gdp_history=self._history(nom_pts, limit),
         )
 
-    def get_liquidity(self, limit: int = 24, session: Session | None = None) -> LiquiditySummary:
+    @provider_operation
+    def get_liquidity(self, limit: int = 24) -> LiquiditySummary:
         """Retrieve M2 Money Supply and Federal Reserve balance sheet total assets."""
+        session = self.session
         raw_m2 = fetch_fred_timeseries("M2SL", session=session)
         raw_walcl = fetch_fred_timeseries("WALCL", session=session)
 
@@ -222,10 +233,10 @@ class FREDMacroeconomicsRepository:
             fed_assets_history=self._history(walcl_pts, limit),
         )
 
-    def get_inflation_expectations(
-        self, limit: int = 30, session: Session | None = None
-    ) -> InflationExpectationsSummary:
+    @provider_operation
+    def get_inflation_expectations(self, limit: int = 30) -> InflationExpectationsSummary:
         """Retrieve 5-Year and 10-Year market-implied Breakeven Inflation Rates from TIPS."""
+        session = self.session
         raw_5y = fetch_fred_timeseries("T5YIE", session=session)
         raw_10y = fetch_fred_timeseries("T10YIE", session=session)
 
@@ -241,8 +252,10 @@ class FREDMacroeconomicsRepository:
             history_10y=self._history(pts_10y, limit),
         )
 
-    def get_financial_stress(self, limit: int = 30, session: Session | None = None) -> FinancialStressSummary:
+    @provider_operation
+    def get_financial_stress(self, limit: int = 30) -> FinancialStressSummary:
         """Retrieve St. Louis Fed Financial Stress Index and High-Yield credit spreads."""
+        session = self.session
         raw_stress = fetch_fred_timeseries("STLFSI4", session=session)
         raw_oas = fetch_fred_timeseries("BAMLH0A0HYM2", session=session)
 
