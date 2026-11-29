@@ -3,7 +3,46 @@
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class PortfolioRiskMetrics(BaseModel):
+class CalculationAssumptions(BaseModel):
+    """Sampling and price policy used by the reported calculations."""
+
+    annualization_factor: float = Field(
+        default=252.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Return observations per year; use 365 for a calendar-day series",
+    )
+    annualization_basis: str = Field(
+        default="equally spaced retained return observations", description="Time basis for annualized quantities"
+    )
+    cleaning_policy: str = Field(
+        default="drop all-missing dates; forward-fill interior gaps; drop incomplete leading history",
+        description="No calendar resampling; retained provider observation dates define returns",
+    )
+    adjusted_prices: bool = Field(default=True, description="Provider prices include corporate-action adjustments")
+    rebalancing: str = Field(
+        default="constant target weights at each retained observation",
+        description="Portfolio weights do not drift as in buy-and-hold",
+    )
+
+
+class ObservationSummary(BaseModel):
+    input_observations: int = Field(ge=0)
+    used_observations: int = Field(ge=0)
+    dropped_observations: int = Field(ge=0)
+    filled_values: int = Field(ge=0)
+    first_observation: str
+    last_observation: str
+
+
+class ResearchResult(BaseModel):
+    assumptions: CalculationAssumptions = Field(default_factory=CalculationAssumptions)
+    observations: ObservationSummary | None = Field(
+        default=None, description="Actual input coverage and cleaning; absent on manually constructed legacy results"
+    )
+
+
+class PortfolioRiskMetrics(ResearchResult):
     """Comprehensive portfolio performance and risk decomposition metrics."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -19,18 +58,20 @@ class PortfolioRiskMetrics(BaseModel):
     calmar_ratio: float | None = Field(None, description="Calmar ratio when maximum drawdown is non-zero")
     max_drawdown_percent: float = Field(..., description="Maximum peak-to-trough decline (%)")
     var_95_percent: float = Field(
-        ..., description="Daily signed return at the linearly interpolated 5th percentile (%); losses are negative"
+        ...,
+        description="Signed return per retained observation at the linearly interpolated 5th percentile (%); losses are negative",
     )
     var_99_percent: float = Field(
-        ..., description="Daily signed return at the linearly interpolated 1st percentile (%); losses are negative"
+        ...,
+        description="Signed return per retained observation at the linearly interpolated 1st percentile (%); losses are negative",
     )
     cvar_95_percent: float = Field(
         ...,
-        description="Mean daily signed return over exactly the worst 5% empirical probability mass (%); losses are negative",
+        description="Mean signed return per retained observation over exactly the worst 5% empirical probability mass (%); losses are negative",
     )
     cvar_99_percent: float = Field(
         ...,
-        description="Mean daily signed return over exactly the worst 1% empirical probability mass (%); losses are negative",
+        description="Mean signed return per retained observation over exactly the worst 1% empirical probability mass (%); losses are negative",
     )
     beta: float | None = Field(None, description="Sensitivity / Beta relative to benchmark when estimable")
     alpha_percent: float | None = Field(
@@ -39,7 +80,7 @@ class PortfolioRiskMetrics(BaseModel):
     r_squared: float | None = Field(None, description="R-Squared correlation coefficient when estimable")
 
 
-class CorrelationMatrixResult(BaseModel):
+class CorrelationMatrixResult(ResearchResult):
     """Pairwise correlation and covariance matrices across multi-asset baskets."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -65,7 +106,7 @@ class AssetAllocationWeight(BaseModel):
     )
 
 
-class PortfolioAllocationResult(BaseModel):
+class PortfolioAllocationResult(ResearchResult):
     """Optimal asset allocation portfolio weights."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -84,7 +125,7 @@ class RollingMetricPoint(BaseModel):
     beta: float = Field(..., description="Rolling beta value")
 
 
-class RollingBetaSeries(BaseModel):
+class RollingBetaSeries(ResearchResult):
     """Historical rolling window Beta sensitivity series against a benchmark."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -106,7 +147,7 @@ class DrawdownPoint(BaseModel):
     high_water_mark: float = Field(..., description="Cumulative peak high water mark")
 
 
-class DrawdownSeriesResult(BaseModel):
+class DrawdownSeriesResult(ResearchResult):
     """Historical underwater drawdown curve and recovery statistics."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -143,7 +184,7 @@ class EquityPoint(BaseModel):
     equity: float = Field(..., description="Account equity balance ($)")
 
 
-class BacktestResult(BaseModel):
+class BacktestResult(ResearchResult):
     """Comprehensive performance report from a rule-based quantitative strategy backtest."""
 
     model_config = ConfigDict(populate_by_name=True)
@@ -174,24 +215,20 @@ class BacktestResult(BaseModel):
     equity_curve: list[EquityPoint] = Field(default_factory=list, description="Sampled historical equity curve")
 
 
-class FactorExposureEntry(BaseModel):
-    """Factor regression exposure coefficient."""
+class FactorLoading(BaseModel):
+    """Dimensionless raw-return loading for one explanatory asset."""
 
-    model_config = ConfigDict(populate_by_name=True)
-
-    factor: str = Field(..., description="Macro/Market Factor name (e.g. Market SPY, Tech QQQ, SmallCap IWM)")
-    exposure_beta: float = Field(
-        ..., description="Descriptive ETF loading, annualized raw-return intercept, or R-squared"
-    )
-    unit: str = Field("Beta", description="Unit type (Beta, %, R2)")
-    t_statistic: float | None = Field(None, description="Coefficient t-statistic, when defined")
+    factor: str = Field(description="Explanatory asset identifier")
+    beta: float = Field(description="OLS return coefficient")
+    t_statistic: float | None = Field(default=None, description="Newey-West t-statistic when estimable")
 
 
-class FactorExposuresResult(BaseModel):
-    """Descriptive raw-return ETF regression; its intercept is not Jensen alpha."""
+class FactorExposuresResult(ResearchResult):
+    """Raw-return ETF regression with separate intercept and goodness of fit."""
 
-    model_config = ConfigDict(populate_by_name=True)
-
-    ticker: str = Field(..., description="Analyzed ticker or portfolio")
-    period: str = Field("2y", description="Regression lookback period")
-    exposures: list[FactorExposureEntry] = Field(default_factory=list, description="Estimated factor loadings")
+    ticker: str = Field(description="Analyzed asset")
+    period: str = Field(default="2y", description="Historical lookback period")
+    annualized_intercept_percent: float = Field(description="Annualized raw-return intercept (%); not Jensen alpha")
+    intercept_t_statistic: float | None = Field(default=None, description="Newey-West intercept t-statistic")
+    r_squared: float = Field(description="Model goodness of fit, dimensionless")
+    loadings: list[FactorLoading] = Field(default_factory=list, description="Dimensionless explanatory asset loadings")

@@ -1,10 +1,33 @@
 """Core vectorized quantitative portfolio risk mathematics and strategy backtesting engines."""
 
 import warnings
-from typing import Any, cast
+from dataclasses import dataclass
+from typing import Any, TypedDict, cast
 
 import numpy as np
 import pandas as pd
+
+from openmarkets.core.indicators import rsi as calculate_rsi
+
+
+@dataclass(frozen=True)
+class PreparedPriceHistory:
+    """Prices and the evidence needed to interpret their cleaning policy."""
+
+    prices: pd.DataFrame
+    input_observations: int
+    dropped_observations: int
+    filled_values: int
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "input_observations": self.input_observations,
+            "used_observations": len(self.prices),
+            "dropped_observations": self.dropped_observations,
+            "filled_values": self.filled_values,
+            "first_observation": str(self.prices.index[0]),
+            "last_observation": str(self.prices.index[-1]),
+        }
 
 
 def _validate_observation_index(index: pd.Index) -> None:
@@ -13,14 +36,16 @@ def _validate_observation_index(index: pd.Index) -> None:
         raise ValueError("Observation index must be unique and increasing")
 
 
-def _clean_prices(price_df: pd.DataFrame, *, minimum_observations: int = 3) -> pd.DataFrame:
+def prepare_price_history(price_df: pd.DataFrame, *, minimum_observations: int = 3) -> PreparedPriceHistory:
     """Validate a price matrix and retain only complete, finite observations."""
     if not isinstance(price_df, pd.DataFrame) or price_df.columns.empty:
         raise ValueError("At least one asset price column is required")
     _validate_observation_index(price_df.index)
     if not price_df.columns.is_unique:
         raise ValueError("Asset price columns must be unique")
-    clean_df = price_df.replace([np.inf, -np.inf], np.nan).dropna(how="all").ffill()
+    finite_df = price_df.replace([np.inf, -np.inf], np.nan).dropna(how="all")
+    clean_df = finite_df.ffill()
+    filled_mask = finite_df.isna() & clean_df.notna()
     incomplete_rows = clean_df.isna().any(axis=1)
     dropped_rows = int(incomplete_rows.sum())
     if dropped_rows:
@@ -32,11 +57,12 @@ def _clean_prices(price_df: pd.DataFrame, *, minimum_observations: int = 3) -> p
             stacklevel=2,
         )
     clean_df = clean_df.dropna()
+    filled_values = int(filled_mask.loc[clean_df.index].to_numpy().sum())
     if len(clean_df) < minimum_observations:
         raise ValueError(f"At least {minimum_observations} complete price observations are required")
     if (clean_df <= 0).any().any():
         raise ValueError("Asset prices must be positive")
-    return clean_df
+    return PreparedPriceHistory(clean_df, len(price_df), len(price_df) - len(clean_df), filled_values)
 
 
 def _validate_returns(returns: pd.Series, *, minimum_observations: int = 2) -> pd.Series:
@@ -190,7 +216,7 @@ def compute_portfolio_returns(
     Returns:
         Tuple of (portfolio_returns_series, normalized_weights_list).
     """
-    clean_df = _clean_prices(price_df)
+    clean_df = prepare_price_history(price_df).prices
     daily_returns = clean_df.pct_change().dropna()
 
     num_assets = len(clean_df.columns)
@@ -398,7 +424,7 @@ def compute_correlation_and_covariance(
     """Compute pairwise correlation matrix and annualized covariance matrix across asset returns."""
     if not np.isfinite(annualization_factor) or annualization_factor <= 0:
         raise ValueError("annualization_factor must be finite and positive")
-    clean_df = _clean_prices(price_df)
+    clean_df = prepare_price_history(price_df).prices
     returns = clean_df.pct_change().dropna()
     assets = list(clean_df.columns)
 
@@ -429,7 +455,7 @@ def compute_risk_parity_weights(price_df: pd.DataFrame, annualization_factor: fl
     """
     if not np.isfinite(annualization_factor) or annualization_factor <= 0:
         raise ValueError("annualization_factor must be finite and positive")
-    clean_df = _clean_prices(price_df)
+    clean_df = prepare_price_history(price_df).prices
     returns = clean_df.pct_change().dropna()
     vols = returns.std() * np.sqrt(annualization_factor)
 
@@ -486,7 +512,7 @@ def compute_minimum_variance_weights(
     """
     if not np.isfinite(annualization_factor) or annualization_factor <= 0:
         raise ValueError("annualization_factor must be finite and positive")
-    clean_df = _clean_prices(price_df)
+    clean_df = prepare_price_history(price_df).prices
     returns = clean_df.pct_change().dropna()
     cov = returns.cov().values * annualization_factor
 
@@ -569,41 +595,20 @@ def compute_rolling_beta(
     return points
 
 
-def run_moving_average_crossover(
-    prices: pd.Series,
-    fast_window: int = 50,
-    slow_window: int = 200,
-    initial_capital: float = 10000.0,
-    slippage_bps: float = 0.0,
+def _evaluate_strategy(
+    clean_p: pd.Series,
+    raw_signal: pd.Series,
+    *,
+    warmup_observations: int,
+    initial_capital: float,
+    slippage_bps: float,
+    strategy_name: str,
 ) -> dict[str, Any]:
-    """Execute Moving Average Crossover (Golden Cross / Death Cross) rule-based backtest.
+    """Execute next-close signals, costs, liquidation, and net performance once.
 
-    Buys when fast MA crosses above slow MA; exits to cash when fast MA crosses below slow MA.
-    Signals execute at the next observation's close. ``slippage_bps`` is a
-    proportional cost on equity at that close, charged per entry or exit.
-    Strategy and gross buy-and-hold use the full input history; the strategy
-    earns zero on cash during warmup and while out of position.
+    Signal generation is strategy-specific; execution timing, accounting and
+    report sampling are shared policy and must not drift between strategies.
     """
-    if fast_window < 1 or slow_window <= fast_window:
-        raise ValueError("slow_window must be greater than fast_window, and both must be positive")
-    if not np.isfinite(initial_capital) or initial_capital <= 0:
-        raise ValueError("initial_capital must be a finite positive number")
-    if not np.isfinite(slippage_bps) or not 0 <= slippage_bps < 10_000:
-        raise ValueError("slippage_bps must be finite, non-negative, and less than 10000")
-    _validate_observation_index(prices.index)
-    clean_p = prices.replace([np.inf, -np.inf], np.nan).dropna().astype(float)
-    if (clean_p <= 0).any():
-        raise ValueError("prices must be positive")
-    if len(clean_p) <= slow_window:
-        raise ValueError(f"At least {slow_window + 1} price observations are required")
-
-    fast_ma = clean_p.rolling(window=fast_window).mean()
-    slow_ma = clean_p.rolling(window=slow_window).mean()
-
-    # Signals use close t. Execute them at the next close, then earn the
-    # following close-to-close return. This prevents using close t to trade at
-    # close t while retaining a close-only data source.
-    raw_signal = cast(pd.Series, (fast_ma > slow_ma).astype(int))
     execution_signal = cast(pd.Series, raw_signal.shift(1).fillna(0))
     signal = cast(pd.Series, execution_signal.shift(1).fillna(0))
     asset_ret = clean_p.pct_change().fillna(0)
@@ -632,11 +637,11 @@ def run_moving_average_crossover(
     eq_points = _sample_equity_curve(equity)
 
     return {
-        "strategy_name": f"SMA Crossover ({fast_window}/{slow_window})",
+        "strategy_name": strategy_name,
         "ending_capital": round(float(equity.iloc[-1]), 2),
         "total_return_percent": round(total_strat_ret * 100, 2),
         "cagr_percent": round(cagr * 100, 2),
-        **_backtest_evaluation(clean_p, slow_window),
+        **_backtest_evaluation(clean_p, warmup_observations),
         "win_rate_percent": round(win_rate, 2),
         "profit_factor": round(profit_factor, 2) if profit_factor is not None else None,
         "total_trades": len(trades),
@@ -646,21 +651,54 @@ def run_moving_average_crossover(
     }
 
 
+def run_moving_average_crossover(
+    prices: pd.Series,
+    fast_window: int = 50,
+    slow_window: int = 200,
+    initial_capital: float = 10000.0,
+    slippage_bps: float = 0.0,
+) -> dict[str, Any]:
+    """Execute Moving Average Crossover (Golden Cross / Death Cross) rule-based backtest.
+
+    Buys when fast MA crosses above slow MA; exits to cash when fast MA crosses below slow MA.
+    Signals execute at the next observation's close. ``slippage_bps`` is a
+    proportional cost on equity at that close, charged per entry or exit.
+    Strategy and gross buy-and-hold use the full input history; the strategy
+    earns zero on cash during warmup and while out of position.
+    """
+    if fast_window < 1 or slow_window <= fast_window:
+        raise ValueError("slow_window must be greater than fast_window, and both must be positive")
+    if not np.isfinite(initial_capital) or initial_capital <= 0:
+        raise ValueError("initial_capital must be a finite positive number")
+    if not np.isfinite(slippage_bps) or not 0 <= slippage_bps < 10_000:
+        raise ValueError("slippage_bps must be finite, non-negative, and less than 10000")
+    _validate_observation_index(prices.index)
+    clean_p = prices.replace([np.inf, -np.inf], np.nan).dropna().astype(float)
+    if (clean_p <= 0).any():
+        raise ValueError("prices must be positive")
+    if len(clean_p) <= slow_window:
+        raise ValueError(f"At least {slow_window + 1} price observations are required")
+
+    fast_ma = cast(pd.Series, clean_p.rolling(window=fast_window).mean())
+    slow_ma = cast(pd.Series, clean_p.rolling(window=slow_window).mean())
+
+    # Signals use close t. Execute them at the next close, then earn the
+    # following close-to-close return. This prevents using close t to trade at
+    # close t while retaining a close-only data source.
+    raw_signal = cast(pd.Series, (fast_ma > slow_ma).astype(int))
+    return _evaluate_strategy(
+        clean_p,
+        raw_signal,
+        warmup_observations=slow_window,
+        initial_capital=initial_capital,
+        slippage_bps=slippage_bps,
+        strategy_name=f"SMA Crossover ({fast_window}/{slow_window})",
+    )
+
+
 def _wilder_rsi(prices: pd.Series, window: int) -> pd.Series:
-    """Compute RSI with an SMA seed over the first window price changes."""
-    delta = prices.diff()
-    gain = delta.clip(lower=0)
-    loss = -delta.clip(upper=0)
-    for values in (gain, loss):
-        seed = values.iloc[1 : window + 1].mean()
-        values.iloc[:window] = np.nan
-        values.iloc[window] = seed
-    gain = gain.ewm(alpha=1 / window, adjust=False, min_periods=1).mean()
-    loss = loss.ewm(alpha=1 / window, adjust=False, min_periods=1).mean()
-    rs = gain / loss.replace(0, np.nan)
-    rsi = cast(pd.Series, 100 - (100 / (1 + rs)))
-    rsi = rsi.mask((loss == 0) & (gain > 0), 100.0)
-    return cast(pd.Series, rsi.mask((loss == 0) & (gain == 0), 50.0))
+    """Adapt the shared Wilder RSI kernel to a prepared pandas price series."""
+    return pd.Series(calculate_rsi(prices.tolist(), window), index=prices.index, name=prices.name, dtype=float)
 
 
 def run_rsi_mean_reversion(
@@ -712,53 +750,34 @@ def run_rsi_mean_reversion(
             signals.append(1 if in_pos else 0)
 
     raw_signal = cast(pd.Series, pd.Series(signals, index=clean_p.index))
-    execution_signal = cast(pd.Series, raw_signal.shift(1).fillna(0))
-    signal_series = cast(pd.Series, execution_signal.shift(1).fillna(0))
-    asset_ret = clean_p.pct_change().fillna(0)
-    execution_cost = _execution_costs(execution_signal, slippage_bps)
-    strat_ret = cast(pd.Series, (1.0 + signal_series * asset_ret) * (1.0 - execution_cost) - 1.0)
+    return _evaluate_strategy(
+        clean_p,
+        raw_signal,
+        warmup_observations=rsi_window + 1,
+        initial_capital=initial_capital,
+        slippage_bps=slippage_bps,
+        strategy_name=f"RSI Mean-Reversion ({rsi_window} RSI < {oversold} / > {overbought})",
+    )
 
-    equity = initial_capital * (1 + strat_ret).cumprod()
 
-    total_strat_ret = float((equity.iloc[-1] - initial_capital) / initial_capital)
+class FactorLoadingEstimate(TypedDict):
+    factor: str
+    beta: float
+    t_statistic: float | None
 
-    years = _elapsed_years(clean_p.index)
-    cagr = float((equity.iloc[-1] / initial_capital) ** (1.0 / years) - 1.0)
 
-    trades = _closed_trade_records(clean_p, execution_signal, equity, execution_cost)
-
-    winning_trades = [t for t in trades if t["profit_loss"] > 0]
-    losing_trades = [t for t in trades if t["profit_loss"] <= 0]
-    win_rate = (len(winning_trades) / len(trades) * 100) if trades else 0.0
-
-    gross_profit = sum(t["profit_loss"] for t in winning_trades)
-    gross_loss = abs(sum(t["profit_loss"] for t in losing_trades))
-    profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else None
-
-    _, max_dd_pct, _, _ = compute_drawdown_curve(strat_ret)
-
-    eq_points = _sample_equity_curve(equity)
-
-    return {
-        "strategy_name": f"RSI Mean-Reversion ({rsi_window} RSI < {oversold} / > {overbought})",
-        "ending_capital": round(float(equity.iloc[-1]), 2),
-        "total_return_percent": round(total_strat_ret * 100, 2),
-        "cagr_percent": round(cagr * 100, 2),
-        **_backtest_evaluation(clean_p, rsi_window + 1),
-        "win_rate_percent": round(win_rate, 2),
-        "profit_factor": round(profit_factor, 2) if profit_factor is not None else None,
-        "total_trades": len(trades),
-        "max_drawdown_percent": max_dd_pct,
-        "trades": trades[-10:],
-        "equity_curve": eq_points,
-    }
+class FactorRegressionEstimate(TypedDict):
+    annualized_intercept_percent: float
+    intercept_t_statistic: float | None
+    r_squared: float
+    loadings: list[FactorLoadingEstimate]
 
 
 def compute_factor_regressions(
     asset_returns: pd.Series,
     factor_returns_df: pd.DataFrame,
     annualization_factor: float = 252.0,
-) -> list[dict[str, Any]]:
+) -> FactorRegressionEstimate:
     """Compute descriptive raw-return OLS exposures with Newey–West inference.
 
     The annualized intercept is not Jensen alpha: no risk-free series is
@@ -774,7 +793,7 @@ def compute_factor_regressions(
         raise ValueError("Factor return columns must be unique")
     aligned = pd.concat([asset_returns, factor_returns_df], axis=1).replace([np.inf, -np.inf], np.nan).dropna()
     if len(aligned) < 20:
-        return []
+        raise ValueError("Factor regression requires at least 20 aligned return observations")
 
     y = aligned.iloc[:, 0].values
     x_matrix = aligned.iloc[:, 1:].values
@@ -819,25 +838,19 @@ def compute_factor_regressions(
             where=standard_errors > 0,
         )
 
-    res: list[dict[str, Any]] = [
-        {
-            "factor": "Annualized Raw-Return Intercept",
-            "exposure_beta": round(alpha * 100, 2),
-            "unit": "%",
-            "t_statistic": round(float(t_statistics[0]), 3) if np.isfinite(t_statistics[0]) else None,
-        }
-    ]
-    for i, col in enumerate(factor_returns_df.columns):
-        b_val = float(beta_coeffs[i + 1])
-        t_stat = t_statistics[i + 1]
-        res.append(
+    loadings: list[FactorLoadingEstimate] = []
+    for index, column in enumerate(factor_returns_df.columns):
+        statistic = t_statistics[index + 1]
+        loadings.append(
             {
-                "factor": col,
-                "exposure_beta": round(b_val, 3),
-                "unit": "Beta",
-                "t_statistic": round(float(t_stat), 3) if np.isfinite(t_stat) else None,
+                "factor": str(column),
+                "beta": round(float(beta_coeffs[index + 1]), 3),
+                "t_statistic": round(float(statistic), 3) if np.isfinite(statistic) else None,
             }
         )
-
-    res.append({"factor": "Model R-Squared", "exposure_beta": round(r_sq, 3), "unit": "R2", "t_statistic": None})
-    return res
+    return {
+        "annualized_intercept_percent": round(alpha * 100, 2),
+        "intercept_t_statistic": round(float(t_statistics[0]), 3) if np.isfinite(t_statistics[0]) else None,
+        "r_squared": round(r_sq, 3),
+        "loadings": loadings,
+    }

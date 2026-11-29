@@ -3,9 +3,9 @@ from typing import Annotated
 from curl_cffi.requests import Session
 from pydantic import Field
 
-from openmarkets.core.cache import cached
-from openmarkets.core.http import get_session
-from openmarkets.core.types import Period
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
+from openmarkets.core.types import AnnualizationFactor, Period
 from openmarkets.repositories.portfolio import PortfolioRepository, QuantPortfolioRepository
 from openmarkets.schemas.portfolio import (
     BacktestResult,
@@ -16,10 +16,11 @@ from openmarkets.schemas.portfolio import (
     PortfolioRiskMetrics,
     RollingBetaSeries,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class PortfolioService(ToolRegistrationMixin):
+class PortfolioService(ServiceAdapter):
     """Service layer for quantitative portfolio risk analysis, asset allocation, and algorithmic backtesting.
 
     Provides computational methods for calculating multi-asset Sharpe/Sortino ratios,
@@ -31,6 +32,8 @@ class PortfolioService(ToolRegistrationMixin):
         self,
         repository: PortfolioRepository | None = None,
         session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
     ) -> None:
         """Initialize the PortfolioService.
 
@@ -38,16 +41,20 @@ class PortfolioService(ToolRegistrationMixin):
             repository: Repository instance for data and analytics. Defaults to QuantPortfolioRepository.
             session: HTTP session for requests.
         """
-        self.repository: PortfolioRepository = repository or QuantPortfolioRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else QuantPortfolioRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests."""
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> PortfolioRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_portfolio_risk_metrics(
         self,
         tickers: Annotated[
@@ -71,15 +78,16 @@ class PortfolioService(ToolRegistrationMixin):
                 gt=-1, allow_inf_nan=False, description="Effective annual risk-free interest rate (e.g. 0.045 for 4.5%)"
             ),
         ] = 0.045,
+        annualization_factor: AnnualizationFactor = 252.0,
     ) -> PortfolioRiskMetrics:
         """Calculate comprehensive quantitative risk and performance metrics for a multi-asset portfolio.
 
         Computes Annualized Return, Annualized Volatility, Sharpe Ratio, Sortino Ratio, Calmar Ratio,
-        Max Drawdown, 1-Day Historical Value-at-Risk (VaR 95% & 99%), Expected Shortfall (CVaR 95% & 99%),
+        Max Drawdown, Per-observation Historical Value-at-Risk (VaR 95% & 99%), Expected Shortfall (CVaR 95% & 99%),
         Beta, and Jensen's Alpha against a benchmark.
 
         Assumes frictionless daily rebalancing to the supplied target weights,
-        using the assets' common price history and 252 return observations per year.
+        using the assets' common price history and an explicit observations-per-year annualization factor (252 by default; 365 for calendar-day data).
         VaR is linearly interpolated; ES uses exact empirical tail probability mass.
         Both report signed returns (losses negative). Annualized Sharpe and volatility
         assume uncorrelated period returns; the effective risk-free rate is constant.
@@ -100,11 +108,11 @@ class PortfolioService(ToolRegistrationMixin):
             benchmark=benchmark,
             period=period,
             risk_free_rate=risk_free_rate,
-            session=self.session,
+            annualization_factor=annualization_factor,
         )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_asset_correlation_matrix(
         self,
         tickers: Annotated[
@@ -112,6 +120,7 @@ class PortfolioService(ToolRegistrationMixin):
             Field(min_length=1, description="List of asset tickers to correlate"),
         ],
         period: Annotated[Period, Field(description="Historical lookback period")] = "1y",
+        annualization_factor: AnnualizationFactor = 252.0,
     ) -> CorrelationMatrixResult:
         """Calculate pairwise correlation matrix and annualized covariance matrix across a basket of assets.
 
@@ -125,10 +134,12 @@ class PortfolioService(ToolRegistrationMixin):
         Returns:
             CorrelationMatrixResult with correlation and covariance matrices.
         """
-        return self.repository.calculate_correlation_matrix(tickers=tickers, period=period, session=self.session)
+        return self.repository.calculate_correlation_matrix(
+            tickers=tickers, period=period, annualization_factor=annualization_factor
+        )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_risk_parity_weights(
         self,
         tickers: Annotated[
@@ -136,6 +147,7 @@ class PortfolioService(ToolRegistrationMixin):
             Field(min_length=1, description="List of asset tickers to allocate"),
         ],
         period: Annotated[Period, Field(description="Historical lookback period used to measure volatility")] = "1y",
+        annualization_factor: AnnualizationFactor = 252.0,
     ) -> PortfolioAllocationResult:
         """Calculate equal-risk-contribution risk parity allocation weights.
 
@@ -150,10 +162,12 @@ class PortfolioService(ToolRegistrationMixin):
         Returns:
             PortfolioAllocationResult with recommended percentage weights.
         """
-        return self.repository.calculate_risk_parity_weights(tickers=tickers, period=period, session=self.session)
+        return self.repository.calculate_risk_parity_weights(
+            tickers=tickers, period=period, annualization_factor=annualization_factor
+        )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_minimum_variance_portfolio(
         self,
         tickers: Annotated[
@@ -161,6 +175,7 @@ class PortfolioService(ToolRegistrationMixin):
             Field(min_length=1, description="List of asset tickers to optimize"),
         ],
         period: Annotated[Period, Field(description="Historical lookback period")] = "1y",
+        annualization_factor: AnnualizationFactor = 252.0,
     ) -> PortfolioAllocationResult:
         """Calculate Markowitz numerical Minimum Variance portfolio allocation weights.
 
@@ -175,11 +190,11 @@ class PortfolioService(ToolRegistrationMixin):
             PortfolioAllocationResult with minimum variance asset weights.
         """
         return self.repository.calculate_minimum_variance_portfolio(
-            tickers=tickers, period=period, session=self.session
+            tickers=tickers, period=period, annualization_factor=annualization_factor
         )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_rolling_beta(
         self,
         ticker: Annotated[str, Field(description="Asset ticker symbol to analyze (e.g. 'NVDA', 'TSLA')")],
@@ -205,11 +220,10 @@ class PortfolioService(ToolRegistrationMixin):
             benchmark=benchmark,
             window=window,
             period=period,
-            session=self.session,
         )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_drawdown_series(
         self,
         tickers: Annotated[
@@ -234,12 +248,10 @@ class PortfolioService(ToolRegistrationMixin):
         Returns:
             DrawdownSeriesResult with underwater percentage drawdown points.
         """
-        return self.repository.calculate_drawdown_series(
-            tickers=tickers, weights=weights, period=period, session=self.session
-        )
+        return self.repository.calculate_drawdown_series(tickers=tickers, weights=weights, period=period)
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def backtest_trend_following_strategy(
         self,
         ticker: Annotated[str, Field(description="Asset ticker symbol to backtest (e.g. 'AAPL', 'NVDA', 'SPY')")],
@@ -279,11 +291,10 @@ class PortfolioService(ToolRegistrationMixin):
             period=period,
             initial_capital=initial_capital,
             slippage_bps=slippage_bps,
-            session=self.session,
         )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def backtest_mean_reversion_strategy(
         self,
         ticker: Annotated[str, Field(description="Asset ticker symbol to backtest (e.g. 'AAPL', 'MSFT', 'SPY')")],
@@ -329,15 +340,15 @@ class PortfolioService(ToolRegistrationMixin):
             period=period,
             initial_capital=initial_capital,
             slippage_bps=slippage_bps,
-            session=self.session,
         )
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def calculate_factor_exposures(
         self,
         ticker: Annotated[str, Field(description="Asset ticker symbol to analyze (e.g. 'AAPL', 'NVDA', 'ARKK')")],
         period: Annotated[Period, Field(description="Regression lookback period")] = "2y",
+        annualization_factor: AnnualizationFactor = 252.0,
     ) -> FactorExposuresResult:
         """Calculate descriptive raw-return regression exposures against benchmark ETFs.
 
@@ -353,7 +364,9 @@ class PortfolioService(ToolRegistrationMixin):
         Returns:
             FactorExposuresResult with estimated factor betas and model statistics.
         """
-        return self.repository.calculate_factor_exposures(ticker=ticker, period=period, session=self.session)
+        return self.repository.calculate_factor_exposures(
+            ticker=ticker, period=period, annualization_factor=annualization_factor
+        )
 
 
 portfolio_service = PortfolioService()

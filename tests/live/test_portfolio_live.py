@@ -11,7 +11,9 @@ from openmarkets.schemas.portfolio import (
     PortfolioRiskMetrics,
     RollingBetaSeries,
 )
-from openmarkets.services.portfolio import portfolio_service
+from openmarkets.services.portfolio import PortfolioService
+
+portfolio_service = PortfolioService()
 
 
 @pytest.mark.live
@@ -29,6 +31,11 @@ def test_live_calculate_asset_correlation_matrix():
     assert isinstance(res, CorrelationMatrixResult)
     assert len(res.assets) == 3
     assert res.correlation_matrix["AAPL"]["AAPL"] == 1.0
+    for left in res.assets:
+        for right in res.assets:
+            correlation = res.correlation_matrix[left][right]
+            assert -1 <= correlation <= 1
+            assert correlation == pytest.approx(res.correlation_matrix[right][left])
 
 
 @pytest.mark.live
@@ -36,6 +43,9 @@ def test_live_calculate_risk_parity_weights():
     res = portfolio_service.calculate_risk_parity_weights(tickers=["SPY", "TLT", "GLD"], period="1y")
     assert isinstance(res, PortfolioAllocationResult)
     assert len(res.allocations) == 3
+    assert sum(asset.weight_percent for asset in res.allocations) == pytest.approx(100, abs=0.02)
+    assert all(asset.weight_percent >= 0 for asset in res.allocations)
+    assert all(asset.risk_contribution_percent == pytest.approx(100 / 3, abs=0.1) for asset in res.allocations)
 
 
 @pytest.mark.live
@@ -43,6 +53,8 @@ def test_live_calculate_minimum_variance_portfolio():
     res = portfolio_service.calculate_minimum_variance_portfolio(tickers=["AAPL", "MSFT", "JNJ"], period="1y")
     assert isinstance(res, PortfolioAllocationResult)
     assert len(res.allocations) == 3
+    assert sum(asset.weight_percent for asset in res.allocations) == pytest.approx(100, abs=0.02)
+    assert all(asset.weight_percent >= 0 for asset in res.allocations)
 
 
 @pytest.mark.live
@@ -80,4 +92,4 @@ def test_live_backtest_mean_reversion_strategy():
 def test_live_calculate_factor_exposures():
     res = portfolio_service.calculate_factor_exposures(ticker="AAPL", period="1y")
     assert isinstance(res, FactorExposuresResult)
-    assert len(res.exposures) > 0
+    assert len(res.loadings) > 0
