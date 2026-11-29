@@ -248,8 +248,8 @@ def verify_case(
 
     profile_contract = expected_profile_tools()
     assert set(installed["profiles"]) == set(tools) | set(profile_contract) | {"full"}
-    assert installed["default_profile"] == "overview"
-    profile = case.profile or "overview"
+    assert installed["default_profile"] == "full"
+    profile = case.profile or "full"
     if case.modules:
         expected = {name for module in case.modules for name in tools[module]}
     elif profile == "full":

@@ -46,7 +46,7 @@ context usage or result sizes.
 - `core/profiles.py` owns immutable module/provider metadata and workflow tool
   allowlists. Selection applies the profile, explicit module override, then provider
   filtering. Provider capabilities are separate from module/workflow metadata;
-  shared tools may support more than one enabled source. `overview` is the default; `full` opts into the complete catalog.
+  shared tools may support more than one enabled source. `full` is the default; `overview` opts into a curated 12-tool catalog.
 - `core/mcpserver.py` constructs servers, validates selected names before publication,
   and passes their runtime to services.
   `core/mcp_compat.py` owns SDK-specific generated argument-model adaptation;

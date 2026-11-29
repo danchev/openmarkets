@@ -36,7 +36,7 @@ All network requests use modern **Chrome TLS/JA3-impersonation** (`curl_cffi`), 
 uvx --from 'openmarkets@latest' openmarkets
 ```
 
-The default `overview` profile exposes 12 curated tools. All providers are
+The default `full` profile exposes all 125 tools. Use `--profile overview` for 12 curated tools. All providers are
 installed; select a workflow, module, or the full catalog at runtime:
 
 ```bash
@@ -56,8 +56,8 @@ claude plugin marketplace add danchev/openmarkets
 claude plugin install openmarkets@openmarkets
 ```
 
-The plugin installs `openmarkets@latest` with `uvx` and uses the 12-tool `overview`
-profile. Set `OPENMARKETS_PROFILE=full` or add `--profile full` to expose all tools.
+The plugin installs `openmarkets@latest` with `uvx` and exposes all 125 tools by default.
+Set `OPENMARKETS_PROFILE=overview` or add `--profile overview` for a curated 12-tool catalog.
 
 ### Usage with Cursor
 
@@ -113,12 +113,12 @@ uvx --from 'openmarkets@latest' openmarkets --profile full
 
 | Profile | Tools | Focus |
 | :--- | ---: | :--- |
-| **`overview`** (default) | 12 | Curated asset information, news, fundamentals, screening, markets and rates. |
+| **`overview`** | 12 | Curated asset information, news, fundamentals, screening, markets and rates. |
 | **`research`** | 12 | Company fundamentals, estimates, ownership, filings and peers. |
 | **`trading`** | 12 | Price history, technical analysis and options analytics. |
 | **`portfolio`** | 9 | Risk, allocation, correlation, factors and backtesting. |
 | **`macro`** | 28 | Economy, rates, currencies, commodities and market conditions. |
-| **`full`** | 125 | Every tool across all 17 modules. |
+| **`full`** (default) | 125 | Every tool across all 17 modules. |
 
 Each module is also a complete specialist profile, such as `sec`, `financials`,
 `funds`, or `options`. `--modules` overrides the workflow with complete modules;

@@ -84,7 +84,7 @@ def test_profile_validation_error_message_shows_valid_options():
 def test_default_profile_is_valid():
     """Verify that the default profile is valid."""
     settings = Settings()
-    assert settings.profile == "overview"
+    assert settings.profile == "full"
 
 
 @pytest.mark.parametrize("profile", ["FULL", "full ", " full"])

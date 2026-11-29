@@ -184,7 +184,7 @@ PROFILE_SERVICE_NAMES: Mapping[str, tuple[str, ...]] = MappingProxyType(
     {name: tuple(spec.tools) for name, spec in PROFILES.items()}
 )
 PROFILE_NAMES = frozenset(PROFILES)
-DEFAULT_PROFILE = "overview"
+DEFAULT_PROFILE = "full"
 
 
 @dataclass(frozen=True)
