@@ -60,6 +60,12 @@ Unknown tool arguments and invalid constrained values are rejected. Provider abs
 
 ## Provider and calculation contracts
 
+`get_info(ticker, fields=...)` selects public output names such as `longName`,
+`marketCap`, and `trailingPE`. Omit `fields` for complete information, or pass
+`[]` for an empty selection without a provider request. Unknown names fail
+validation. Valid fields with missing values remain null. A projection contains
+only the selected fields inside the existing MCP `result` envelope.
+
 Provider failures are unsuccessful MCP calls. `DataUnavailableError` means no
 usable observation is available, `ProviderContractError` means the upstream shape
 or value is malformed, and `ProviderUnavailableError` means transport, throttling,

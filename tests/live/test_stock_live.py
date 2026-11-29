@@ -238,3 +238,19 @@ def test_wsj_bollinger_source_live():
         assert bb.window == 20
         assert len(bb.data_points) > 0
         assert all(pt.upper_band >= pt.lower_band for pt in bb.data_points)
+
+
+@pytest.mark.asyncio
+async def test_get_info_projection_matches_real_info_over_mcp():
+    from mcp import Client
+
+    from openmarkets.core.config import Settings
+    from openmarkets.core.mcpserver import create_mcp
+
+    async with Client(create_mcp(Settings(modules="stock", providers="yahoo"))) as client:
+        full = await client.call_tool("get_info", {"ticker": STABLE_TICKER})
+        projected = await client.call_tool("get_info", {"ticker": STABLE_TICKER, "fields": ["longName"]})
+        assert not full.is_error and not projected.is_error
+        name = full.structured_content["result"]["longName"]
+        assert name
+        assert projected.structured_content == {"result": {"longName": name}}

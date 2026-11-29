@@ -6,7 +6,10 @@ corporate actions, and news. Acts as an intermediary between the MCP tools
 layer and repository layer.
 """
 
+from typing import Annotated, Any
+
 from curl_cffi.requests import Session
+from pydantic import AfterValidator, Field
 
 from openmarkets.core.provider import validate_provider_resources
 from openmarkets.core.runtime import ProviderRuntime
@@ -32,6 +35,15 @@ from openmarkets.schemas.stock import (
 )
 from openmarkets.services.adapter import ServiceAdapter, service_cached
 from openmarkets.services.utils import tool
+
+
+def _validate_info_fields(fields: list[str]) -> list[str]:
+    """Use the serialization schema as the authority for public field names."""
+    public_fields = StockInfo.model_json_schema(mode="serialization", by_alias=True)["properties"]
+    unknown = set(fields) - public_fields.keys()
+    if unknown:
+        raise ValueError(f"Unknown stock info fields: {', '.join(sorted(unknown))}")
+    return fields
 
 
 class StockService(ServiceAdapter):
@@ -94,9 +106,15 @@ class StockService(ServiceAdapter):
 
     @tool
     @service_cached(ttl=300.0)
-    def get_info(self, ticker: Ticker, fields: list[str] | None = None) -> StockInfo | dict:
+    def get_info(
+        self, ticker: Ticker, fields: Annotated[list[str], AfterValidator(_validate_info_fields)] | None = None
+    ) -> Annotated[dict[str, Any] | StockInfo, Field(union_mode="left_to_right")]:
         """
         Retrieve detailed info for a specific stock ticker.
+
+        Select public field names such as longName or marketCap to return only
+        those fields. Omit fields for full information; an empty list selects
+        nothing. Unknown field names are rejected.
 
         Args:
             ticker (str): The symbol of the stock.
@@ -106,11 +124,17 @@ class StockService(ServiceAdapter):
         Returns:
             StockInfo | dict: Detailed info data or pruned dictionary of requested fields.
         """
+        if fields is not None:
+            _validate_info_fields(fields)
+            if not fields:
+                return {}
         info_model = self.repository.get_info(ticker)
-        if fields:
-            data = info_model.model_dump()
-            return {k: data[k] for k in fields if k in data}
-        return info_model
+        if fields is None:
+            return info_model
+        # Prefer the dictionary branch during SDK output validation so a
+        # projection is not expanded back into StockInfo with unrelated nulls.
+        data = info_model.model_dump(mode="json", by_alias=True)
+        return {field: data[field] for field in fields}
 
     @tool
     @service_cached(ttl=300.0)
