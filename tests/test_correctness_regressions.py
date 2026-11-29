@@ -94,9 +94,9 @@ def test_factor_regression_reports_t_statistics() -> None:
     asset = 0.001 + 1.5 * factor + pd.Series(generator.normal(0, 0.001, 200))
 
     result = compute_factor_regressions(asset, pd.DataFrame({"MARKET": factor}))
-    market = next(entry for entry in result if entry["factor"] == "MARKET")
+    market = next(entry for entry in result["loadings"] if entry["factor"] == "MARKET")
 
-    assert market["exposure_beta"] == pytest.approx(1.5, abs=0.05)
+    assert market["beta"] == pytest.approx(1.5, abs=0.05)
     assert market["t_statistic"] is not None
 
 

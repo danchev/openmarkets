@@ -192,6 +192,6 @@ def test_terminal_only_execution_has_same_full_period_benchmark():
 def test_raw_factor_intercept_label_and_rank_deficient_inference():
     x = np.tile([-0.01, 0.01], 60)
     result = compute_factor_regressions(pd.Series(0.001 + 2 * x), pd.DataFrame({"X": x, "DUPLICATE": x}))
-    assert result[0]["factor"] == "Annualized Raw-Return Intercept"
-    assert result[0]["exposure_beta"] == 25.2
-    assert all(row["t_statistic"] is None for row in result)
+    assert result["annualized_intercept_percent"] == 25.2
+    assert result["intercept_t_statistic"] is None
+    assert all(row["t_statistic"] is None for row in result["loadings"])

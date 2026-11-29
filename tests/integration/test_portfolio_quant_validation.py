@@ -116,4 +116,26 @@ async def test_model_and_rate_contracts_advertised_and_enforced(portfolio_server
         assert calls == []  # Rejected before fetching provider data.
         factors = await client.call_tool("calculate_factor_exposures", {"ticker": "ALPHA"})
         assert factors.is_error is False
-        assert factors.structured_content["exposures"][0]["factor"] == "Annualized Raw-Return Intercept"
+        assert factors.structured_content["loadings"][0]["factor"] == "SPY"
+        assert "annualized_intercept_percent" in factors.structured_content
+        assert "r_squared" in factors.structured_content
+
+
+async def test_calendar_annualization_and_coverage_survive_the_protocol(portfolio_server):
+    server, _, _ = portfolio_server
+    async with Client(server) as client:
+        trading = await client.call_tool("calculate_portfolio_risk_metrics", {"tickers": ["TAIL"], "risk_free_rate": 0})
+        calendar = await client.call_tool(
+            "calculate_portfolio_risk_metrics", {"tickers": ["TAIL"], "risk_free_rate": 0, "annualization_factor": 365}
+        )
+        assert not calendar.is_error
+        body = calendar.structured_content
+        expected = trading.structured_content["annualized_volatility_percent"] * np.sqrt(365 / 252)
+        assert body["annualized_volatility_percent"] == pytest.approx(expected, abs=0.02)
+        assert body["assumptions"]["annualization_factor"] == 365
+        assert "forward-fill" in body["assumptions"]["cleaning_policy"]
+        assert body["observations"]["used_observations"] == 121
+        invalid = await client.call_tool(
+            "calculate_portfolio_risk_metrics", {"tickers": ["TAIL"], "annualization_factor": 0}
+        )
+        assert invalid.is_error

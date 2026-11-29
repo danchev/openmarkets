@@ -64,9 +64,11 @@ def test_newey_west_against_dense_bartlett_kernel_and_qr_ols():
     covariance = influence @ kernel @ influence.T * n / (n - x.shape[1])
     expected_t = coefficients / np.sqrt(np.diag(covariance))
     result = compute_factor_regressions(pd.Series(y), pd.DataFrame(factors, columns=["F1", "F2"]))
-    assert [row["t_statistic"] for row in result[:3]] == pytest.approx(np.round(expected_t, 3), abs=0.001)
-    assert result[0]["exposure_beta"] == round(coefficients[0] * 252 * 100, 2)
-    assert [row["exposure_beta"] for row in result[1:3]] == pytest.approx(np.round(coefficients[1:], 3))
+    assert [result["intercept_t_statistic"]] + [row["t_statistic"] for row in result["loadings"]] == pytest.approx(
+        np.round(expected_t, 3), abs=0.001
+    )
+    assert result["annualized_intercept_percent"] == round(coefficients[0] * 252 * 100, 2)
+    assert [row["beta"] for row in result["loadings"]] == pytest.approx(np.round(coefficients[1:], 3))
 
 
 def test_empirical_expected_shortfall_uses_exact_tail_mass_with_ties():

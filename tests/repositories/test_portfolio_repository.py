@@ -111,7 +111,7 @@ def test_calculate_factor_exposures():
     with patch.object(repo, "_fetch_price_history", return_value=_mock_df()):
         res = repo.calculate_factor_exposures("AAPL")
         assert isinstance(res, FactorExposuresResult)
-        assert len(res.exposures) > 0
+        assert len(res.loadings) > 0
 
 
 def test_calculate_factor_exposures_excludes_target_from_factor_matrix():
@@ -138,10 +138,7 @@ def test_fetch_price_history_uses_adjusted_prices_for_single_ticker(monkeypatch)
             calls.append(kwargs)
             return history
 
-    class FakeYFinance:
-        Ticker = FakeTicker
-
-    monkeypatch.setattr("openmarkets.repositories.portfolio.yf", FakeYFinance())
+    monkeypatch.setattr("yfinance.Ticker", FakeTicker)
     repo = QuantPortfolioRepository()
 
     out = repo._fetch_price_history(["AAPL"], period="1y", session=None)
@@ -152,7 +149,7 @@ def test_fetch_price_history_uses_adjusted_prices_for_single_ticker(monkeypatch)
     assert calls[0]["interval"] == "1d"
 
 
-def test_fetch_price_history_does_not_forward_fill_gaps(monkeypatch):
+def test_fetch_price_history_preserves_gaps_for_quantitative_policy(monkeypatch):
     index = pd.date_range("2024-01-01", periods=5, freq="D")
     close_data = pd.DataFrame(
         {
@@ -169,12 +166,10 @@ def test_fetch_price_history_does_not_forward_fill_gaps(monkeypatch):
             calls.append((args, kwargs))
             return pd.concat({"Close": close_data}, axis=1)
 
-    monkeypatch.setattr("openmarkets.repositories.portfolio.yf", FakeYFinance())
+    monkeypatch.setattr("yfinance.download", FakeYFinance.download)
     repo = QuantPortfolioRepository()
 
     out = repo._fetch_price_history(["AAPL", "MSFT"], period="1y", session=None)
 
-    assert len(out) == 3
-    assert pd.Timestamp("2024-01-01") not in out.index
-    assert pd.Timestamp("2024-01-04") not in out.index
+    pd.testing.assert_frame_equal(out, close_data)
     assert calls

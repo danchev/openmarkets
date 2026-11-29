@@ -24,7 +24,7 @@ def download(
     interval: str = "1d",
     prepost: bool = False,
     rounding: bool = False,
-    timeout: int = 10,
+    timeout: float = 10,
     session=None,
     multi_level_index: bool = True,
 ) -> _pd.DataFrame | None: ...

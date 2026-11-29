@@ -196,8 +196,8 @@ def test_compute_factor_regressions():
     ret_a = df["AAPL"].pct_change().dropna()
     factors = pd.DataFrame({"MSFT": df["MSFT"].pct_change().dropna()})
     res = compute_factor_regressions(ret_a, factors)
-    assert len(res) >= 2
-    assert any(e["factor"] == "MSFT" for e in res)
+    assert len(res["loadings"]) == 1
+    assert res["loadings"][0]["factor"] == "MSFT"
 
 
 @pytest.mark.parametrize("prices", [pd.DataFrame(), pd.DataFrame(index=[0, 1])])
@@ -347,6 +347,23 @@ def test_wilder_rsi_one_sided_and_flat_prices(change, expected):
     rsi = _wilder_rsi(pd.Series(100 + change * np.arange(30)), 14)
     assert rsi.iloc[:14].isna().all()
     assert (rsi.iloc[14:] == expected).all()
+
+
+def test_wilder_rsi_adapter_preserves_series_alignment_and_name():
+    dates = pd.date_range("2024-01-01", periods=7, tz="America/New_York", name="observation")
+    prices = pd.Series([10, 11, 10, 11, 8, 7, 8], index=dates, name="AAPL")
+    result = _wilder_rsi(prices, 3)
+    expected = pd.Series([np.nan, np.nan, np.nan, 200 / 3, 80 / 3, 800 / 39, 860 / 21], index=dates, name="AAPL")
+    pd.testing.assert_series_equal(result, expected)
+
+
+@pytest.mark.parametrize("values", [[], [10], [10, 11], [10, 11, 10]])
+def test_wilder_rsi_short_series_has_only_warmup_values(values):
+    prices = pd.Series(values, dtype=float)
+    result = _wilder_rsi(prices, 3)
+    assert result.index.equals(prices.index)
+    assert len(result) == len(prices)
+    assert result.isna().all()
 
 
 def test_rsi_seed_triggers_entry_at_next_close():
