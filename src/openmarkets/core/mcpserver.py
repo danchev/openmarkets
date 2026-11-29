@@ -36,6 +36,7 @@ from openmarkets.core.profiles import (
     selected_providers,
     tool_sources,
 )
+from openmarkets.core.research_context import register_research_context
 from openmarkets.core.runtime import ProviderRuntime
 
 logger = logging.getLogger(__name__)
@@ -214,7 +215,7 @@ def _register_all_services(
     modules: str = "",
     providers: str = "all",
     runtime: ProviderRuntime | None = None,
-) -> None:
+) -> dict[str, tuple[str, ...]]:
     """Load selected modules and publish only tools belonging to selected providers.
 
     Check provider dependencies before importing services, then validate all
@@ -227,6 +228,7 @@ def _register_all_services(
     try:
         prepared = []
         source_choices: dict[str, tuple[str, ...]] = {}
+        published_sources: dict[str, tuple[str, ...]] = {}
         for selection in selections:
             service = load_service(selection.name)(runtime=runtime)
             declared = frozenset(service.tool_names())
@@ -245,10 +247,11 @@ def _register_all_services(
             if not included:
                 raise ValueError(f"No tools selected from {selection.name}")
             for name in included:
+                published_sources[name] = tuple(
+                    source for source in tool_sources(selection.name, name) if source in selection.providers
+                )
                 if name in TOOL_CAPABILITIES and len(TOOL_CAPABILITIES[name].sources) > 1:
-                    source_choices[name] = tuple(
-                        source for source in tool_sources(selection.name, name) if source in selection.providers
-                    )
+                    source_choices[name] = published_sources[name]
             prepared.append((service, included))
         for service, included in prepared:
             service.register_tool_methods(tool_registrar, include=included)
@@ -258,6 +261,7 @@ def _register_all_services(
             tuple(selection.name for selection in selections),
             sorted(required),
         )
+        return published_sources
     except MissingProviderDependencyError:
         raise
     except Exception as exception:
@@ -338,13 +342,14 @@ def create_mcp(config: Settings | None = None) -> CORSMCPServer:
     configuration = config if config is not None else get_settings()
     server = _create_server(configuration)
     try:
-        _register_all_services(
+        sources = _register_all_services(
             server,
             profile=configuration.profile,
             modules=configuration.modules,
             providers=configuration.providers,
             runtime=server.provider_runtime,
         )
+        register_research_context(server, sources)
     except BaseException:
         server.close()
         raise

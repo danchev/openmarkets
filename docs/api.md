@@ -15,6 +15,31 @@ uv run openmarkets --profile research --export-schema research-tools.json
 
 See [installation](installation.md#modules-and-profiles) for available profiles and modules.
 
+## Research prompts and reference resources
+
+MCP clients can discover reusable workflows with `prompts/list` and render them
+with `prompts/get`. Rendering provides research instructions; it does not fetch
+market data or execute tools.
+
+| Prompt | Arguments | Availability |
+| --- | --- | --- |
+| `company_research` | Required `ticker` | When `get_curated_info` is published |
+| `portfolio_review` | Required `tickers` (comma-separated); optional `weights` | When `calculate_portfolio_risk_metrics` is published |
+
+Prompts suggest only tools published by that server. Portfolio review requests
+confirmation of weights and sampling assumptions before calculations.
+
+Use `resources/list` and `resources/read` to discover and read:
+
+| URI | Content |
+| --- | --- |
+| `openmarkets://reference/providers` | JSON describing enabled providers and preference order where shared tools have multiple enabled sources; no automatic fallback |
+| `openmarkets://reference/data-conventions` | Markdown covering missing data, dates, price adjustments, indicator warm-up, portfolio assumptions, backtests, and citations |
+
+These references perform no provider requests. They complement the tool catalog
+without exposing duplicate data-fetching interfaces. Resource templates remain
+unregistered until there is a concrete document-access use case.
+
 ## Transport endpoints
 
 With `--transport http`, the server exposes:
