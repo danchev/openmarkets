@@ -19,19 +19,11 @@ class SectorOverview(BaseModel):
 
 
 def _nan_to_none(value: object) -> object:
-    """Map a float NaN to None, passing through everything else unchanged.
+    """Normalize pandas missing observations only on explicitly nullable fields.
 
-    yfinance reads these values from pandas objects that use float NaN, not
-    None, to mark a missing string. That NaN survives
-    ``DataFrame.to_dict()`` and ``dict.items()`` and reaches the model as a
-    raw float, which pydantic's ``str`` validation rejects outright rather
-    than treating as absent.
-
-    Applied via the explicit ``_NAN_TOLERANT_TEXT_FIELDS`` list on each
-    model rather than a wildcard validator: a wildcard would also catch
-    required float fields such as ``market_weight``, turning a NaN weight
-    into None and failing its non-optional validation instead of letting
-    float validation handle it.
+    NaN survives provider dataframe conversion for both text and numeric
+    fields. Restrict normalization to selected fields so missing optional
+    observations stay distinct from malformed or required values.
     """
     if isinstance(value, float) and value != value:  # NaN is the only float that is != itself
         return None
