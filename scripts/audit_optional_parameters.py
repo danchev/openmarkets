@@ -87,17 +87,18 @@ def unwrap(result):
 
 
 def observation_lists(value):
-    """Find dated price/value observations, without confusing series counts with limits."""
+    """Find history collections; dated cross-sectional index quotes are not a time series."""
     if isinstance(value, dict):
-        for child in value.values():
-            yield from observation_lists(child)
-    elif isinstance(value, list) and value:
-        first = value[0]
-        if isinstance(first, dict) and "date" in first and ("value" in first or "close" in first):
-            yield value
-        else:
-            for child in value:
+        for name, child in value.items():
+            if isinstance(child, list) and (
+                name in {"data_points", "history"} or name.endswith("_history") or name.startswith("history_")
+            ):
+                yield child
+            else:
                 yield from observation_lists(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from observation_lists(child)
 
 
 async def audit(url, report_path):
@@ -140,13 +141,14 @@ async def audit(url, report_path):
                         assert len(body) <= args["limit"], "limit is an upper bound"
                     series = list(observation_lists(body))
                     for points in series:
-                        dates = [datetime.fromisoformat(point["date"]) for point in points]
-                        assert dates == sorted(set(dates)), "observations must be ordered and unique"
+                        if points and "date" in points[0]:
+                            dates = [datetime.fromisoformat(point["date"]) for point in points]
+                            assert dates == sorted(set(dates)), "observations must be ordered and unique"
                         if "limit" in args:
                             assert len(points) <= args["limit"]
                         assert all(point.get("value") is None or math.isfinite(point["value"]) for point in points)
                     if name.startswith("get_") and "limit" in args and not name.startswith("get_sec_"):
-                        assert series, "Need actual macro observations"
+                        assert any(series), "No nonempty macro history matched the audit observation-list convention"
                     if name == "get_options_by_moneyness":
                         width, price = args["moneyness_range"], body["current_price"]
                         lower, upper = price * (1 - width), price * (1 + width)
