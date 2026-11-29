@@ -1,32 +1,11 @@
 from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 
+from openmarkets.core.exceptions import DataUnavailableError
 from openmarkets.repositories.sector_industry import YFinanceSectorIndustryRepository
 from openmarkets.schemas.sector_industry import SECTOR_INDUSTRY_MAPPING
-
-
-class _FakeDF:
-    def __init__(self, rows):
-        self._rows = rows
-
-    def reset_index(self):
-        return self
-
-    def to_dict(self, orient: str = "records"):
-        return [row.to_dict() if hasattr(row, "to_dict") else row for row in self._rows]
-
-    def iterrows(self):
-        for i, row in enumerate(self._rows):
-            yield i, row
-
-
-class _RowLike:
-    def __init__(self, data):
-        self._data = data
-
-    def to_dict(self):
-        return self._data
 
 
 def test_get_sector_overview_for_ticker_missing_sector(monkeypatch):
@@ -37,7 +16,7 @@ def test_get_sector_overview_for_ticker_missing_sector(monkeypatch):
 
     monkeypatch.setattr("openmarkets.repositories.sector_industry.yf.Ticker", lambda ticker, session=None: FakeTicker())
 
-    with pytest.raises(ValueError):
+    with pytest.raises(DataUnavailableError):
         repo.get_sector_overview_for_ticker("FOO")
 
 
@@ -79,8 +58,8 @@ def test_get_sector_top_companies_none(monkeypatch):
 def test_get_sector_top_companies_from_df(monkeypatch):
     repo = YFinanceSectorIndustryRepository()
 
-    row = _RowLike({"symbol": "A", "name": "Alpha", "rating": "R", "market weight": 0.1})
-    df = _FakeDF([row])
+    row = dict({"symbol": "A", "name": "Alpha", "rating": "R", "market weight": 0.1})
+    df = pd.DataFrame([row]).set_index("symbol")
 
     monkeypatch.setattr(
         "openmarkets.repositories.sector_industry.yf.Sector",
@@ -100,7 +79,7 @@ def test_get_sector_top_companies_for_ticker_missing(monkeypatch):
 
     monkeypatch.setattr("openmarkets.repositories.sector_industry.yf.Ticker", lambda ticker, session=None: FakeTicker())
 
-    with pytest.raises(ValueError):
+    with pytest.raises(DataUnavailableError):
         repo.get_sector_top_companies_for_ticker("FOO")
 
 
@@ -175,7 +154,7 @@ def test_get_industry_top_companies_and_variants(monkeypatch):
     assert repo.get_industry_top_performing_companies("x") == []
 
     # With data
-    row = _RowLike(
+    row = dict(
         {
             "symbol": "A",
             "name": "Alpha",
@@ -186,7 +165,7 @@ def test_get_industry_top_companies_and_variants(monkeypatch):
             "growth estimate": 0.3,
         }
     )
-    df = _FakeDF([row])
+    df = pd.DataFrame([row]).set_index("symbol")
 
     monkeypatch.setattr(
         "openmarkets.repositories.sector_industry.yf.Industry",

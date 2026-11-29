@@ -1,7 +1,9 @@
 """Unit tests for YFinanceAnalysisRepository."""
 
 import pandas as pd
+import pytest
 
+from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
 from openmarkets.repositories.analysis import YFinanceAnalysisRepository
 
 
@@ -29,7 +31,7 @@ class TestYFinanceAnalysisRepository:
                 self.earnings_estimate = None
                 self.growth_estimates = None
                 self.eps_trend = None
-                self.analyst_price_target = None
+                self.analyst_price_targets = None
 
         monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         assert self.repo.get_analyst_recommendations("AAPL") == []
@@ -38,8 +40,8 @@ class TestYFinanceAnalysisRepository:
         assert self.repo.get_earnings_estimates("AAPL") == []
         assert self.repo.get_growth_estimates("AAPL") == []
         assert self.repo.get_eps_trends("AAPL") == []
-        pt = self.repo.get_price_targets("AAPL")
-        assert pt.current is None and pt.high is None
+        with pytest.raises(DataUnavailableError):
+            self.repo.get_price_targets("AAPL")
 
     def test_get_analyst_recommendations_with_data(self, monkeypatch):
         """Test retrieving analyst recommendations with valid data."""
@@ -59,7 +61,7 @@ class TestYFinanceAnalysisRepository:
 
         class T:
             def __init__(self, t, session=None):
-                self.analyst_price_target = {"current": 1.0, "high": 2.0, "low": 0.5, "mean": 1.2, "median": 1.0}
+                self.analyst_price_targets = {"current": 1.0, "high": 2.0, "low": 0.5, "mean": 1.2, "median": 1.0}
 
         monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         pt = self.repo.get_price_targets("AAPL")
@@ -76,13 +78,13 @@ class TestYFinanceAnalysisRepository:
 
         class T:
             def __init__(self, t, session=None):
-                self.recommendations_summary = EmptyData()
-                self.upgrades_downgrades = EmptyData()
-                self.revenue_estimate = EmptyData()
-                self.earnings_estimate = EmptyData()
-                self.growth_estimates = EmptyData()
-                self.eps_trend = EmptyData()
-                self.analyst_price_target = "not a dict"
+                self.recommendations_summary = pd.DataFrame()
+                self.upgrades_downgrades = pd.DataFrame()
+                self.revenue_estimate = pd.DataFrame()
+                self.earnings_estimate = pd.DataFrame()
+                self.growth_estimates = pd.DataFrame()
+                self.eps_trend = pd.DataFrame()
+                self.analyst_price_targets = "not a dict"
 
         monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         assert self.repo.get_analyst_recommendations("AAPL") == []
@@ -91,8 +93,8 @@ class TestYFinanceAnalysisRepository:
         assert self.repo.get_earnings_estimates("AAPL") == []
         assert self.repo.get_growth_estimates("AAPL") == []
         assert self.repo.get_eps_trends("AAPL") == []
-        pt = self.repo.get_price_targets("AAPL")
-        assert pt.current is None
+        with pytest.raises(ProviderContractError):
+            self.repo.get_price_targets("AAPL")
 
     def test_get_recommendations_with_non_empty_data(self, monkeypatch):
         """Test successful data retrieval for all recommendation methods."""

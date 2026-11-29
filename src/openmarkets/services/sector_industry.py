@@ -7,7 +7,10 @@ between the MCP tools layer and repository layer.
 
 from typing import Annotated
 
-from openmarkets.core.cache import cached
+from curl_cffi.requests import Session
+
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.core.types import Region, Ticker
 from openmarkets.repositories.sector_industry import DEFAULT_REGION, YFinanceSectorIndustryRepository
 from openmarkets.schemas.sector_industry import (
@@ -22,28 +25,45 @@ from openmarkets.schemas.sector_industry import (
     SectorTopETFsEntry,
     SectorTopMutualFundsEntry,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class SectorIndustryService(ToolRegistrationMixin):
+class SectorIndustryService(ServiceAdapter):
     """
     Service layer for sector and industry-related business logic.
     Provides methods to retrieve sector and industry overviews, top companies, ETFs, mutual funds, and research reports.
     """
 
-    def __init__(self, repository: YFinanceSectorIndustryRepository | None = None):
+    def __init__(
+        self,
+        repository: YFinanceSectorIndustryRepository | None = None,
+        session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
+    ):
         """Initialize the SectorIndustryService.
 
         Args:
             repository: Repository instance for data access. Defaults to YFinanceSectorIndustryRepository.
         """
-        self.repository = repository or YFinanceSectorIndustryRepository()
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository
+            if repository is not None
+            else YFinanceSectorIndustryRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
+
+    @property
+    def repository(self) -> YFinanceSectorIndustryRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    @cached(ttl=300.0)
-    def get_sector_overview(
-        self, sector: Annotated[str, SectorEnum.__members__], region: Region = DEFAULT_REGION
-    ) -> SectorOverview:
+    @service_cached(ttl=300.0)
+    def get_sector_overview(self, sector: SectorEnum, region: Region = DEFAULT_REGION) -> SectorOverview:
         """
         Retrieve overview information for a specific sector.
 
@@ -76,7 +96,7 @@ class SectorIndustryService(ToolRegistrationMixin):
 
     @tool
     def get_sector_top_companies(
-        self, sector: Annotated[str, SectorEnum.__members__], region: Region = DEFAULT_REGION
+        self, sector: SectorEnum, region: Region = DEFAULT_REGION
     ) -> list[SectorTopCompaniesEntry]:
         """
         Retrieve a list of top companies within a specific sector.
@@ -107,9 +127,7 @@ class SectorIndustryService(ToolRegistrationMixin):
         return self.repository.get_sector_top_companies_for_ticker(ticker, region=region)
 
     @tool
-    def get_sector_top_etfs(
-        self, sector: Annotated[str, SectorEnum.__members__], region: Region = DEFAULT_REGION
-    ) -> list[SectorTopETFsEntry]:
+    def get_sector_top_etfs(self, sector: SectorEnum, region: Region = DEFAULT_REGION) -> list[SectorTopETFsEntry]:
         """
         Retrieve a list of top ETFs within a specific sector.
 
@@ -125,7 +143,7 @@ class SectorIndustryService(ToolRegistrationMixin):
 
     @tool
     def get_sector_top_mutual_funds(
-        self, sector: Annotated[str, SectorEnum.__members__], region: Region = DEFAULT_REGION
+        self, sector: SectorEnum, region: Region = DEFAULT_REGION
     ) -> list[SectorTopMutualFundsEntry]:
         """
         Retrieve a list of top mutual funds within a specific sector.
@@ -141,7 +159,7 @@ class SectorIndustryService(ToolRegistrationMixin):
         return self.repository.get_sector_top_mutual_funds(sector, region=region)
 
     @tool
-    def get_sector_industries(self, sector: Annotated[str, SectorEnum.__members__]) -> list[str]:
+    def get_sector_industries(self, sector: SectorEnum) -> list[str]:
         """
         Retrieve a list of industries within a specific sector.
 
@@ -157,7 +175,7 @@ class SectorIndustryService(ToolRegistrationMixin):
 
     @tool
     def get_sector_research_reports(
-        self, sector: Annotated[str, SectorEnum.__members__], region: Region = DEFAULT_REGION
+        self, sector: SectorEnum, region: Region = DEFAULT_REGION
     ) -> list[IndustryResearchReportEntry]:
         """
         Retrieve a list of research reports within a specific sector.

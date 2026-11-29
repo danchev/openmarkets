@@ -12,11 +12,12 @@ from openmarkets.repositories.crypto import YFinanceCryptoRepository
 from openmarkets.repositories.financials import YFinanceFinancialsRepository
 from openmarkets.repositories.fixed_income import WSJFixedIncomeRepository
 from openmarkets.repositories.funds import YFinanceFundsRepository
+from openmarkets.repositories.history import WSJHistoryRepository
 from openmarkets.repositories.holdings import YFinanceHoldingsRepository
 from openmarkets.repositories.macroeconomics import FREDMacroeconomicsRepository
 from openmarkets.repositories.options import YFinanceOptionsRepository
 from openmarkets.repositories.sector_industry import YFinanceSectorIndustryRepository
-from openmarkets.repositories.stock import WSJStockRepository, YFinanceStockRepository
+from openmarkets.repositories.stock import YFinanceStockRepository
 from openmarkets.repositories.technical_analysis import YFinanceTechnicalAnalysisRepository
 from openmarkets.services.forex import ForexService
 
@@ -26,7 +27,7 @@ from openmarkets.services.forex import ForexService
 # ---------------------------------------------------------------------------
 def test_stock_edge_case_empty_corporate_actions():
     repo = YFinanceStockRepository()
-    with patch("openmarkets.repositories.stock.yf.Ticker") as mock_ticker:
+    with patch("yfinance.Ticker") as mock_ticker:
         mock_ticker.return_value.actions = None
         actions = repo.get_corporate_actions("XYZ")
         assert actions == []
@@ -34,7 +35,7 @@ def test_stock_edge_case_empty_corporate_actions():
 
 def test_stock_edge_case_empty_dividends_and_splits():
     repo = YFinanceStockRepository()
-    with patch("openmarkets.repositories.stock.yf.Ticker") as mock_ticker:
+    with patch("yfinance.Ticker") as mock_ticker:
         mock_ticker.return_value.dividends = None
         mock_ticker.return_value.splits = None
         divs = repo.get_dividends("XYZ")
@@ -45,17 +46,19 @@ def test_stock_edge_case_empty_dividends_and_splits():
 
 def test_stock_edge_case_valuation_history_empty_for_crypto():
     repo = YFinanceStockRepository()
-    with patch("openmarkets.repositories.stock.yf.Ticker") as mock_ticker:
+    with patch("yfinance.Ticker") as mock_ticker:
         mock_ticker.return_value.get_valuation_measures.return_value = pd.DataFrame()
         val = repo.get_valuation_history("BTC-USD")
         assert val == []
 
 
 def test_stock_wsj_edge_case_zero_ticks_intraday():
-    repo = WSJStockRepository()
-    with patch("openmarkets.repositories.stock.fetch_wsj_timeseries", return_value={"TimeInfo": {"Ticks": []}}):
-        bars = repo.get_stock_history("TSLA", timeframe="1d")
-        assert bars.data_points == []
+    repo = WSJHistoryRepository()
+    with patch(
+        "openmarkets.repositories.history.fetch_wsj_timeseries", return_value={"TimeInfo": {"Ticks": []}, "Series": []}
+    ):
+        with pytest.raises(DataUnavailableError):
+            repo.get_history("TSLA", period="1d")
 
 
 # ---------------------------------------------------------------------------
@@ -143,12 +146,12 @@ def test_forex_edge_case_valid_and_inverted():
 # 8. Cryptocurrency Edge Cases
 # ---------------------------------------------------------------------------
 def test_crypto_edge_case_unknown_symbol():
-    from openmarkets.core.exceptions import InvalidSymbolError
+    from openmarkets.core.exceptions import DataUnavailableError
 
     repo = YFinanceCryptoRepository()
     with patch("openmarkets.repositories.crypto.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.fast_info = {}
-        with pytest.raises(InvalidSymbolError):
+        with pytest.raises(DataUnavailableError):
             repo.get_crypto_info("NON_EXISTENT_COIN_XYZ")
 
 
@@ -175,11 +178,12 @@ def test_funds_edge_case_pure_bond_has_no_equities():
 # 10. Technical Analysis Edge Cases
 # ---------------------------------------------------------------------------
 def test_technical_analysis_window_larger_than_data():
-    repo = YFinanceTechnicalAnalysisRepository()
     import pandas as pd
 
     short_df = pd.DataFrame({"Close": [10.0, 11.0, 12.0]})
-    sma = repo._calculate_sma(short_df, window=50)
+    from openmarkets.core.indicators import sma as compute_sma
+
+    sma = compute_sma(short_df["Close"].to_list(), window=50)[-1]
     assert sma is None
 
 
@@ -187,8 +191,8 @@ def test_technical_analysis_zero_volatility():
     repo = YFinanceTechnicalAnalysisRepository()
     import pandas as pd
 
-    flat_df = pd.DataFrame({"Close": [100.0] * 20})
-    with patch("openmarkets.repositories.technical_analysis.yf.Ticker") as mock_ticker:
+    flat_df = pd.DataFrame({"Close": [100.0] * 20}, index=pd.date_range("2024-01-01", periods=20, tz="UTC"))
+    with patch("yfinance.Ticker") as mock_ticker:
         mock_ticker.return_value.history.return_value = flat_df
         vol = repo.get_volatility_metrics("STABLE")
         assert vol["daily_volatility"] == 0.0

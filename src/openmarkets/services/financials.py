@@ -7,9 +7,8 @@ Acts as an intermediary between the MCP tools layer and repository layer.
 
 from curl_cffi.requests import Session
 
-from openmarkets.core.cache import cached
-from openmarkets.core.concurrency import gather
-from openmarkets.core.http import get_session
+from openmarkets.core.provider import validate_provider_resources
+from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.core.types import Ticker
 from openmarkets.repositories.financials import YFinanceFinancialsRepository
 from openmarkets.schemas.financials import (
@@ -23,36 +22,43 @@ from openmarkets.schemas.financials import (
     TTMCashFlowStatementEntry,
     TTMIncomeStatementEntry,
 )
-from openmarkets.services.utils import ToolRegistrationMixin, tool
+from openmarkets.services.adapter import ServiceAdapter, service_cached
+from openmarkets.services.utils import tool
 
 
-class FinancialsService(ToolRegistrationMixin):
+class FinancialsService(ServiceAdapter):
     """
     Service layer for financials business logic.
     Provides methods to retrieve various financial statements, calendars, filings, and EPS history for a given ticker.
     """
 
-    def __init__(self, repository: YFinanceFinancialsRepository | None = None, session: Session | None = None):
+    def __init__(
+        self,
+        repository: YFinanceFinancialsRepository | None = None,
+        session: Session | None = None,
+        *,
+        runtime: ProviderRuntime | None = None,
+    ):
         """Initialize the FinancialsService.
 
         Args:
             repository: Repository instance for data access. Defaults to YFinanceFinancialsRepository.
             session: HTTP session for requests. Defaults to chrome-impersonating Session.
         """
-        self.repository = repository or YFinanceFinancialsRepository()
-        self._session = session
+        super().__init__(runtime=runtime, session=session)
+        self._repository = validate_provider_resources(
+            repository if repository is not None else YFinanceFinancialsRepository(session=session, runtime=runtime),
+            runtime=runtime,
+            session=session,
+        )
 
     @property
-    def session(self) -> Session:
-        """Return the HTTP session to use for requests.
-
-        Falls back to the process-wide shared session so that no session is
-        created at import time.
-        """
-        return self._session if self._session is not None else get_session()
+    def repository(self) -> YFinanceFinancialsRepository:
+        """The dependency selected at construction; create a new service to replace it."""
+        return self._repository
 
     @tool
-    @cached(ttl=300.0)
+    @service_cached(ttl=300.0)
     def get_curated_financials(self, ticker: Ticker) -> CuratedFinancialSummary:
         """
         Retrieve curated essential financial performance and solvency snapshot (15 metrics).
@@ -65,7 +71,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             CuratedFinancialSummary: Core financial metrics for fundamental analysis.
         """
-        return self.repository.get_curated_financials(ticker, session=self.session)
+        return self.repository.get_curated_financials(ticker)
 
     @tool
     def get_balance_sheet(self, ticker: Ticker) -> list[BalanceSheetEntry]:
@@ -78,7 +84,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             list[BalanceSheetEntry]: List of balance sheet entries.
         """
-        return self.repository.get_balance_sheet(ticker, session=self.session)
+        return self.repository.get_balance_sheet(ticker)
 
     @tool
     def get_income_statement(self, ticker: Ticker) -> list[IncomeStatementEntry]:
@@ -91,7 +97,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             list[IncomeStatementEntry]: List of income statement entries.
         """
-        return self.repository.get_income_statement(ticker, session=self.session)
+        return self.repository.get_income_statement(ticker)
 
     @tool
     def get_ttm_income_statement(self, ticker: Ticker) -> list[TTMIncomeStatementEntry]:
@@ -104,7 +110,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             list[TTMIncomeStatementEntry]: List of TTM income statement entries.
         """
-        return self.repository.get_ttm_income_statement(ticker, session=self.session)
+        return self.repository.get_ttm_income_statement(ticker)
 
     @tool
     def get_ttm_cash_flow_statement(self, ticker: Ticker) -> list[TTMCashFlowStatementEntry]:
@@ -117,7 +123,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             list[TTMCashFlowStatementEntry]: List of TTM cash flow statement entries.
         """
-        return self.repository.get_ttm_cash_flow_statement(ticker, session=self.session)
+        return self.repository.get_ttm_cash_flow_statement(ticker)
 
     @tool
     def get_financial_calendar(self, ticker: Ticker) -> FinancialCalendar:
@@ -130,7 +136,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             FinancialCalendar: Financial calendar data.
         """
-        return self.repository.get_financial_calendar(ticker, session=self.session)
+        return self.repository.get_financial_calendar(ticker)
 
     @tool
     def get_sec_filings(self, ticker: Ticker) -> list[SecFilingRecord]:
@@ -143,7 +149,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             list[SecFilingRecord]: List of SEC filing records.
         """
-        return self.repository.get_sec_filings(ticker, session=self.session)
+        return self.repository.get_sec_filings(ticker)
 
     @tool
     def get_eps_history(self, ticker: Ticker) -> list[EPSHistoryEntry]:
@@ -156,7 +162,7 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             list[EPSHistoryEntry]: List of EPS history entries.
         """
-        return self.repository.get_eps_history(ticker, session=self.session)
+        return self.repository.get_eps_history(ticker)
 
     @tool
     def get_full_financials(self, ticker: Ticker) -> FullFinancials:
@@ -169,19 +175,16 @@ class FinancialsService(ToolRegistrationMixin):
         Returns:
             FullFinancials: All financial data for the ticker.
         """
-        session = self.session
         return FullFinancials(
-            **gather(
+            **self.gather(
                 {
-                    "balance_sheet": lambda: self.repository.get_balance_sheet(ticker, session=session),
-                    "income_statement": lambda: self.repository.get_income_statement(ticker, session=session),
-                    "ttm_income_statement": lambda: self.repository.get_ttm_income_statement(ticker, session=session),
-                    "ttm_cash_flow_statement": lambda: self.repository.get_ttm_cash_flow_statement(
-                        ticker, session=session
-                    ),
-                    "financial_calendar": lambda: self.repository.get_financial_calendar(ticker, session=session),
-                    "sec_filings": lambda: self.repository.get_sec_filings(ticker, session=session),
-                    "eps_history": lambda: self.repository.get_eps_history(ticker, session=session),
+                    "balance_sheet": lambda: self.repository.get_balance_sheet(ticker),
+                    "income_statement": lambda: self.repository.get_income_statement(ticker),
+                    "ttm_income_statement": lambda: self.repository.get_ttm_income_statement(ticker),
+                    "ttm_cash_flow_statement": lambda: self.repository.get_ttm_cash_flow_statement(ticker),
+                    "financial_calendar": lambda: self.repository.get_financial_calendar(ticker),
+                    "sec_filings": lambda: self.repository.get_sec_filings(ticker),
+                    "eps_history": lambda: self.repository.get_eps_history(ticker),
                 }
             )
         )

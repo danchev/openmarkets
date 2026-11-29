@@ -5,6 +5,7 @@ This service had zero coverage at the service layer before this file.
 
 from openmarkets.schemas.financials import (
     BalanceSheetEntry,
+    CuratedFinancialSummary,
     EPSHistoryEntry,
     FinancialCalendar,
     FullFinancials,
@@ -15,6 +16,14 @@ from openmarkets.schemas.financials import (
 )
 from openmarkets.services.financials import FinancialsService
 from tests.live.conftest import STABLE_TICKER, tolerate_network_errors
+
+
+def test_get_curated_financials_against_real_api():
+    result = FinancialsService().get_curated_financials(STABLE_TICKER)
+    assert isinstance(result, CuratedFinancialSummary)
+    assert result.symbol == STABLE_TICKER
+    assert result.total_revenue is not None and result.total_revenue > 0
+    assert result.net_income is not None and result.net_income > 0
 
 
 def test_get_balance_sheet_against_real_api():

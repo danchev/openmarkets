@@ -81,5 +81,5 @@ class ScreenerQuote(BaseModel):
 class ScreenerResult(BaseModel):
     """A page of screener results."""
 
-    total: int = Field(..., description="Total number of matches for the query, across all pages.")
+    total: int = Field(..., ge=0, strict=True, description="Total number of matches for the query, across all pages.")
     quotes: list[ScreenerQuote] = Field(..., description="Matching instruments for this page.")

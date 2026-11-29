@@ -5,8 +5,14 @@ earnings estimates, revenue estimates, and other analysis-related data.
 """
 
 import yfinance as yf
-from curl_cffi.requests import Session
 
+from openmarkets.core.provider import (
+    ProviderAdapter,
+    dataframe_records,
+    decode_model,
+    provider_model,
+    yahoo_operation,
+)
 from openmarkets.schemas.analysis import (
     AnalystPriceTargets,
     AnalystRecommendation,
@@ -18,139 +24,137 @@ from openmarkets.schemas.analysis import (
 )
 
 
-class YFinanceAnalysisRepository:
+class YFinanceAnalysisRepository(ProviderAdapter):
     """YFinance implementation of the Analysis repository."""
 
-    def get_analyst_recommendations(self, ticker: str, session: Session | None = None) -> list[AnalystRecommendation]:
+    @yahoo_operation
+    def get_analyst_recommendations(self, ticker: str) -> list[AnalystRecommendation]:
         """Retrieve analyst recommendations for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of analyst recommendations.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
         data = getattr(yf_ticker, "recommendations_summary", None)
-        if data is None:
-            return []
-        if getattr(data, "empty", True):
-            return []
-        records = data.to_dict("records")
-        return [AnalystRecommendation(**rec) for rec in records]
+        records = dataframe_records(data, "analyst response")
+        if records and "period" not in records[0] and isinstance(records[0].get("index"), str):
+            records = [{**record, "period": record["index"]} for record in records]
+        return [decode_model(AnalystRecommendation, rec, "analysis AnalystRecommendation") for rec in records]
 
-    def get_recommendation_changes(
-        self, ticker: str, session: Session | None = None
-    ) -> list[AnalystRecommendationChange]:
+    @yahoo_operation
+    def get_recommendation_changes(self, ticker: str) -> list[AnalystRecommendationChange]:
         """Retrieve recommendation changes for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of recommendation changes.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
         data = getattr(yf_ticker, "upgrades_downgrades", None)
-        if data is None:
-            return []
-        if getattr(data, "empty", True):
-            return []
-        records = data.to_dict("records")
-        return [AnalystRecommendationChange(**rec) for rec in records]
+        records = dataframe_records(data, "recommendation changes")
+        records = [
+            {
+                **record,
+                "Date": record.get("GradeDate", record.get("Date")),
+                "To Rating": record.get("ToGrade", record.get("To Rating")),
+                "From Rating": record.get("FromGrade", record.get("From Rating")),
+            }
+            for record in records
+        ]
+        return [
+            decode_model(AnalystRecommendationChange, rec, "analysis AnalystRecommendationChange") for rec in records
+        ]
 
-    def get_revenue_estimates(self, ticker: str, session: Session | None = None) -> list[RevenueEstimate]:
+    @yahoo_operation
+    def get_revenue_estimates(self, ticker: str) -> list[RevenueEstimate]:
         """Retrieve revenue estimates for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of revenue estimates.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
         data = getattr(yf_ticker, "revenue_estimate", None)
-        if data is None:
-            return []
-        if getattr(data, "empty", True):
-            return []
-        records = data.to_dict("records")
-        return [RevenueEstimate(**rec) for rec in records]
+        records = dataframe_records(data, "analyst response")
+        if records and "period" not in records[0] and isinstance(records[0].get("index"), str):
+            records = [{**record, "period": record["index"]} for record in records]
+        return [decode_model(RevenueEstimate, rec, "analysis RevenueEstimate") for rec in records]
 
-    def get_earnings_estimates(self, ticker: str, session: Session | None = None) -> list[EarningsEstimate]:
+    @yahoo_operation
+    def get_earnings_estimates(self, ticker: str) -> list[EarningsEstimate]:
         """Retrieve earnings estimates for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of earnings estimates.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
         data = getattr(yf_ticker, "earnings_estimate", None)
-        if data is None:
-            return []
-        if getattr(data, "empty", True):
-            return []
-        records = data.to_dict("records")
-        return [EarningsEstimate(**rec) for rec in records]
+        records = dataframe_records(data, "analyst response")
+        if records and "period" not in records[0] and isinstance(records[0].get("index"), str):
+            records = [{**record, "period": record["index"]} for record in records]
+        return [decode_model(EarningsEstimate, rec, "analysis EarningsEstimate") for rec in records]
 
-    def get_growth_estimates(self, ticker: str, session: Session | None = None) -> list[GrowthEstimates]:
+    @yahoo_operation
+    def get_growth_estimates(self, ticker: str) -> list[GrowthEstimates]:
         """Retrieve growth estimates for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of growth estimates.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
         data = getattr(yf_ticker, "growth_estimates", None)
-        if data is None:
-            return []
-        if getattr(data, "empty", True):
-            return []
-        records = data.to_dict("records")
-        return [GrowthEstimates(**rec) for rec in records]
+        records = dataframe_records(data, "analyst response")
+        if records and "period" not in records[0] and isinstance(records[0].get("index"), str):
+            records = [{**record, "period": record["index"]} for record in records]
+        return [decode_model(GrowthEstimates, rec, "analysis GrowthEstimates") for rec in records]
 
-    def get_eps_trends(self, ticker: str, session: Session | None = None) -> list[EPSTrend]:
+    @yahoo_operation
+    def get_eps_trends(self, ticker: str) -> list[EPSTrend]:
         """Retrieve EPS trends for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of EPS trends.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
         data = getattr(yf_ticker, "eps_trend", None)
-        if data is None:
-            return []
-        if getattr(data, "empty", True):
-            return []
-        records = data.to_dict("records")
-        return [EPSTrend(**rec) for rec in records]
+        records = dataframe_records(data, "analyst response")
+        if records and "period" not in records[0] and isinstance(records[0].get("index"), str):
+            records = [{**record, "period": record["index"]} for record in records]
+        return [decode_model(EPSTrend, rec, "analysis EPSTrend") for rec in records]
 
-    def get_price_targets(self, ticker: str, session: Session | None = None) -> AnalystPriceTargets:
+    @yahoo_operation
+    def get_price_targets(self, ticker: str) -> AnalystPriceTargets:
         """Retrieve analyst price targets for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             Analyst price targets.
         """
+        session = self.session
         yf_ticker = yf.Ticker(ticker, session=session)
-        data = getattr(yf_ticker, "analyst_price_target", None)
-        if not data:
-            return AnalystPriceTargets(current=None, high=None, low=None, mean=None, median=None)
-        if not isinstance(data, dict):
-            return AnalystPriceTargets(current=None, high=None, low=None, mean=None, median=None)
-        return AnalystPriceTargets(**data)
+        data = getattr(yf_ticker, "analyst_price_targets", None)
+        return provider_model(AnalystPriceTargets, data, "analyst price targets")

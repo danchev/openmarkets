@@ -8,9 +8,9 @@ from datetime import date, datetime
 from typing import Protocol
 
 import yfinance as yf
-from curl_cffi.requests import Session
 
-from openmarkets.core.exceptions import APIError, DataUnavailableError, ProviderContractError
+from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
+from openmarkets.core.provider import ProviderAdapter, decode_model, yahoo_operation
 from openmarkets.schemas.options import (
     CallOption,
     OptionContractChain,
@@ -32,37 +32,24 @@ class OptionsRepository(Protocol):
     used here rather than the ``IOptionsRepository`` ABC that was removed.
     """
 
-    def get_option_expiration_dates(
-        self, ticker: str, session: Session | None = None
-    ) -> list[OptionExpirationDate]: ...
+    def get_option_expiration_dates(self, ticker: str) -> list[OptionExpirationDate]: ...
 
-    def get_option_chain(
-        self, ticker: str, expiration: date | None = None, session: Session | None = None
-    ) -> OptionContractChain: ...
+    def get_option_chain(self, ticker: str, expiration: date | None = None) -> OptionContractChain: ...
 
-    def get_call_options(
-        self, ticker: str, expiration: date | None = None, session: Session | None = None
-    ) -> list[CallOption] | None: ...
+    def get_call_options(self, ticker: str, expiration: date | None = None) -> list[CallOption] | None: ...
 
-    def get_put_options(
-        self, ticker: str, expiration: date | None = None, session: Session | None = None
-    ) -> list[PutOption] | None: ...
+    def get_put_options(self, ticker: str, expiration: date | None = None) -> list[PutOption] | None: ...
 
-    def get_options_volume_analysis(
-        self, ticker: str, expiration_date: str | None = None, session: Session | None = None
-    ) -> OptionsVolumeAnalysis: ...
+    def get_options_volume_analysis(self, ticker: str, expiration_date: str | None = None) -> OptionsVolumeAnalysis: ...
 
     def get_options_by_moneyness(
         self,
         ticker: str,
         expiration_date: str | None = None,
         moneyness_range: float = 0.1,
-        session: Session | None = None,
     ) -> OptionsByMoneyness: ...
 
-    def get_options_skew(
-        self, ticker: str, expiration_date: str | None = None, session: Session | None = None
-    ) -> OptionsSkew: ...
+    def get_options_skew(self, ticker: str, expiration_date: str | None = None) -> OptionsSkew: ...
 
 
 def _format_expiration(expiration: date | datetime | str | None) -> str | None:
@@ -73,36 +60,36 @@ def _format_expiration(expiration: date | datetime | str | None) -> str | None:
     return str(expiration).split(" ")[0]
 
 
-class YFinanceOptionsRepository:
+class YFinanceOptionsRepository(ProviderAdapter):
     """YFinance-based implementation of options repository."""
 
-    def get_option_expiration_dates(self, ticker: str, session: Session | None = None) -> list[OptionExpirationDate]:
+    @yahoo_operation
+    def get_option_expiration_dates(self, ticker: str) -> list[OptionExpirationDate]:
         """Retrieve all available option expiration dates for a ticker.
 
         Args:
             ticker: Stock ticker symbol.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of option expiration dates.
         """
+        session = self.session
         ticker_obj = yf.Ticker(ticker, session=session)
         options = ticker_obj.options
-        return [OptionExpirationDate(date=dt) for dt in options]
+        return [decode_model(OptionExpirationDate, {"date": dt}, "options OptionExpirationDate") for dt in options]
 
-    def get_option_chain(
-        self, ticker: str, expiration: date | None = None, session: Session | None = None
-    ) -> OptionContractChain:
+    @yahoo_operation
+    def get_option_chain(self, ticker: str, expiration: date | None = None) -> OptionContractChain:
         """Retrieve the full option contract chain for a ticker and expiration date.
 
         Args:
             ticker: Stock ticker symbol.
             expiration: Option expiration date. Uses nearest if None.
-            session: Optional HTTP session for request handling.
 
         Returns:
             Option contract chain containing calls and puts.
         """
+        session = self.session
         ticker_obj = yf.Ticker(ticker, session=session)
         expiration_str = _format_expiration(expiration)
         option_chain = ticker_obj.option_chain(date=expiration_str)
@@ -111,64 +98,62 @@ class YFinanceOptionsRepository:
 
         call_objs = None
         if not calls.empty:
-            call_objs = [CallOption(**row) for row in calls.to_dict(orient="records")]
+            call_objs = [decode_model(CallOption, row, "options CallOption") for row in calls.to_dict(orient="records")]
 
         put_objs = None
         if not puts.empty:
-            put_objs = [PutOption(**row) for row in puts.to_dict(orient="records")]
+            put_objs = [decode_model(PutOption, row, "options PutOption") for row in puts.to_dict(orient="records")]
 
-        underlying = OptionUnderlying(**getattr(option_chain, "underlying", {}))
+        underlying = decode_model(OptionUnderlying, getattr(option_chain, "underlying", {}), "options OptionUnderlying")
         return OptionContractChain(calls=call_objs, puts=put_objs, underlying=underlying)
 
-    def get_call_options(
-        self, ticker: str, expiration: date | None = None, session: Session | None = None
-    ) -> list[CallOption] | None:
+    @yahoo_operation
+    def get_call_options(self, ticker: str, expiration: date | None = None) -> list[CallOption] | None:
         """Retrieve all call options for a ticker and expiration date.
 
         Args:
             ticker: Stock ticker symbol.
             expiration: Option expiration date. Uses nearest if None.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of call options or None if unavailable.
         """
+        session = self.session
         ticker_obj = yf.Ticker(ticker, session=session)
         expiration_str = _format_expiration(expiration)
         option_chain = ticker_obj.option_chain(expiration_str)
         calls = option_chain.calls
         if calls.empty:
             return None
-        return [CallOption(**row) for row in calls.to_dict(orient="records")]
+        return [decode_model(CallOption, row, "options CallOption") for row in calls.to_dict(orient="records")]
 
-    def get_put_options(
-        self, ticker: str, expiration: date | None = None, session: Session | None = None
-    ) -> list[PutOption] | None:
+    @yahoo_operation
+    def get_put_options(self, ticker: str, expiration: date | None = None) -> list[PutOption] | None:
         """Retrieve all put options for a ticker and expiration date.
 
         Args:
             ticker: Stock ticker symbol.
             expiration: Option expiration date. Uses nearest if None.
-            session: Optional HTTP session for request handling.
 
         Returns:
             List of put options or None if unavailable.
         """
+        session = self.session
         ticker_obj = yf.Ticker(ticker, session=session)
         expiration_str = _format_expiration(expiration)
         option_chain = ticker_obj.option_chain(expiration_str)
         puts = option_chain.puts
         if puts.empty:
             return None
-        return [PutOption(**row) for row in puts.to_dict(orient="records")]
+        return [decode_model(PutOption, row, "options PutOption") for row in puts.to_dict(orient="records")]
 
-    def get_options_volume_analysis(
-        self, ticker: str, expiration_date: str | None = None, session: Session | None = None
-    ) -> OptionsVolumeAnalysis:
+    @yahoo_operation
+    def get_options_volume_analysis(self, ticker: str, expiration_date: str | None = None) -> OptionsVolumeAnalysis:
         """Analyze option volumes and open interest for a ticker and expiration date.
 
         Returns total call/put volume, open interest, and put/call ratios.
         """
+        session = self.session
         stock = yf.Ticker(ticker, session=session)
         option_chain = self._get_option_chain_for_expiration(stock, expiration_date)
         if option_chain is None:
@@ -190,14 +175,15 @@ class YFinanceOptionsRepository:
             ),
         )
 
+    @yahoo_operation
     def get_options_by_moneyness(
         self,
         ticker: str,
         expiration_date: str | None = None,
         moneyness_range: float = 0.1,
-        session: Session | None = None,
     ) -> OptionsByMoneyness:
         """Get options filtered by moneyness for a ticker and expiration date."""
+        session = self.session
         if not math.isfinite(moneyness_range) or not 0 <= moneyness_range <= 1:
             raise ValueError("moneyness_range must be a finite number between 0 and 1")
         stock = yf.Ticker(ticker, session=session)
@@ -223,10 +209,10 @@ class YFinanceOptionsRepository:
             puts=filtered_puts.to_dict("records"),
         )
 
-    def get_options_skew(
-        self, ticker: str, expiration_date: str | None = None, session: Session | None = None
-    ) -> OptionsSkew:
+    @yahoo_operation
+    def get_options_skew(self, ticker: str, expiration_date: str | None = None) -> OptionsSkew:
         """Get options skew (implied volatility by strike) for a ticker and expiration date."""
+        session = self.session
         stock = yf.Ticker(ticker, session=session)
         option_chain = self._get_option_chain_for_expiration(stock, expiration_date)
 
@@ -247,8 +233,8 @@ class YFinanceOptionsRepository:
             else None
         )
         return OptionsSkew(
-            call_skew=[SkewPoint(**point) for point in (call_skew or [])],
-            put_skew=[SkewPoint(**point) for point in (put_skew or [])],
+            call_skew=[decode_model(SkewPoint, point, "options SkewPoint") for point in (call_skew or [])],
+            put_skew=[decode_model(SkewPoint, point, "options SkewPoint") for point in (put_skew or [])],
             warning=warning,
         )
 
@@ -272,19 +258,9 @@ class YFinanceOptionsRepository:
     def _get_option_chain_for_expiration(self, stock, expiration_date: str | None):
         """Helper to get option chain for a given expiration date or first available."""
         if expiration_date:
-            try:
-                return stock.option_chain(expiration_date)
-            except ValueError:
-                raise
-            except Exception as exc:
-                raise APIError(f"Failed to retrieve option chain for expiration {expiration_date}: {exc}") from exc
+            return stock.option_chain(expiration_date)
         expirations = getattr(stock, "options", None)
-        if not expirations:
-            return None
-        try:
-            return stock.option_chain(expirations[0])
-        except Exception as exc:
-            raise APIError(f"Failed to retrieve nearest option chain: {exc}") from exc
+        return stock.option_chain(expirations[0]) if expirations else None
 
     def _safe_ratio(self, numerator: float, denominator: float) -> float | None:
         """Safely compute ratio, returning None if denominator is zero."""

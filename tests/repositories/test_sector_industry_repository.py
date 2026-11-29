@@ -1,12 +1,37 @@
+import threading
+
 import pandas as pd
 import pytest
 
+from openmarkets.core.exceptions import DataUnavailableError
 from openmarkets.repositories.sector_industry import YFinanceSectorIndustryRepository
 
 
-def test_get_sector_overview(monkeypatch):
-    from pydantic import ValidationError
+def test_industry_lookup_returns_an_independent_list_without_yahoo_gate():
+    from openmarkets.core.provider import _YAHOO_OPERATION_LOCK
 
+    repository = YFinanceSectorIndustryRepository()
+    original = repository.get_sector_industries("technology")
+    changed = repository.get_sector_industries("technology")
+    changed.append("caller-only")
+    changed.clear()
+    assert repository.get_sector_industries("technology") == original
+
+    # A local catalog lookup must still work while another thread holds Yahoo's gate.
+    results = []
+    with _YAHOO_OPERATION_LOCK:
+        worker = threading.Thread(
+            target=lambda: results.append(repository.get_sector_industries("technology")), daemon=True
+        )
+        worker.start()
+        worker.join(timeout=1)
+        completed = not worker.is_alive()
+    worker.join(timeout=1)
+    assert completed, "local catalog lookup waited on the Yahoo provider gate"
+    assert results == [original]
+
+
+def test_get_sector_overview(monkeypatch):
     class S:
         def __init__(self, sector, session=None, region=None):
             self.overview = {
@@ -14,19 +39,16 @@ def test_get_sector_overview(monkeypatch):
                 "market_cap": 123456,
                 "message_board_id": "mbid",
                 "description": "desc",
-                "industries_count": None,
+                "industries_count": 1,
                 "market_weight": 0.1,
                 "employee_count": 10,
             }
 
     monkeypatch.setattr("openmarkets.repositories.sector_industry.yf", type("Y", (), {"Sector": S}))
     repo = YFinanceSectorIndustryRepository()
-    try:
-        out = repo.get_sector_overview("technology")
-    except ValidationError:
-        pytest.skip("Pydantic validation failed for constructed overview; skip in test environment")
-    else:
-        assert out.companies_count == 1
+    out = repo.get_sector_overview("technology")
+    assert out.companies_count == 1
+    assert out.industries_count == 1
 
 
 def test_get_sector_overview_raises_when_upstream_fetch_fails(monkeypatch):
@@ -72,7 +94,7 @@ def test_get_sector_overview_for_ticker_missing(monkeypatch):
 
     monkeypatch.setattr("openmarkets.repositories.sector_industry.yf", type("Y", (), {"Ticker": T}))
     repo = YFinanceSectorIndustryRepository()
-    with pytest.raises(ValueError):
+    with pytest.raises(DataUnavailableError):
         repo.get_sector_overview_for_ticker("AAPL")
 
 
@@ -120,7 +142,7 @@ def test_get_all_industries_and_industry_overview(monkeypatch):
                 "market_cap": 17122720768,
                 "message_board_id": "IDX",
                 "description": "desc",
-                "industries_count": None,
+                "industries_count": 1,
                 "market_weight": 0.1,
                 "employee_count": 100,
             }
@@ -184,7 +206,7 @@ def test_get_sector_top_companies_for_ticker_no_sector(monkeypatch):
 
     monkeypatch.setattr("openmarkets.repositories.sector_industry.yf", type("Y", (), {"Ticker": T}))
     repo = YFinanceSectorIndustryRepository()
-    with pytest.raises(ValueError, match="Sector not found for ticker"):
+    with pytest.raises(DataUnavailableError, match="stock info for AAPL"):
         repo.get_sector_top_companies_for_ticker("AAPL")
 
 
@@ -299,7 +321,7 @@ def test_get_industry_overview_forwards_region(monkeypatch):
                 "market_cap": 1,
                 "message_board_id": "IDX",
                 "description": "desc",
-                "industries_count": None,
+                "industries_count": 1,
                 "market_weight": 0.1,
                 "employee_count": 1,
             }
