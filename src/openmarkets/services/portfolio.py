@@ -367,6 +367,3 @@ class PortfolioService(ServiceAdapter):
         return self.repository.calculate_factor_exposures(
             ticker=ticker, period=period, annualization_factor=annualization_factor
         )
-
-
-portfolio_service = PortfolioService()

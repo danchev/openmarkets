@@ -177,6 +177,3 @@ class MacroeconomicsService(ServiceAdapter):
             MacroeconomicSeries with series title, units, frequency, latest release, and data points.
         """
         return self.repository.get_series(series_id=series_id, limit=limit)
-
-
-macroeconomics_service = MacroeconomicsService()

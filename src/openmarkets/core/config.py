@@ -4,6 +4,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
+from openmarkets.core.profiles import DEFAULT_PROFILE, select_surface
+
 
 def parse_request_state_keys(raw: str) -> list[str]:
     """Parse and validate comma-separated MCP request-state signing keys.
@@ -60,8 +62,13 @@ class Settings(BaseSettings):
     )
     timeout: float = Field(
         5.0,
-        description="Default timeout (in seconds) for server operations.",
+        description=(
+            "Request timeout in seconds for runtime-owned transports and Yahoo history acquisition. "
+            "Aggregate calls use a separate wait budget of max(3 * timeout, 1 second); "
+            "this is not an end-to-end deadline for every tool."
+        ),
         gt=0,
+        allow_inf_nan=False,
     )
     cors_allow_origins: str = Field(
         "*",
@@ -106,27 +113,20 @@ class Settings(BaseSettings):
         description="Path to export the MCP tool JSON schema and exit.",
     )
     profile: str = Field(
-        "full",
-        description="Tool profile to expose: 'full' (all tools), 'minimal', 'equities', 'quant', 'macro', 'commodities', 'forex', 'crypto', 'fixed_income', 'macroeconomics', 'sec', 'portfolio'.",
+        DEFAULT_PROFILE,
+        description="Workflow: overview (default), research, trading, portfolio, macro; full for all tools, or any module name.",
+    )
+
+    modules: str = Field("", description="Comma-separated modules to expose, overriding the profile's module list.")
+    providers: str = Field(
+        "all", description="Providers to expose: all, or comma-separated yahoo,wsj,sec,fred,greenmarkets."
     )
 
     @model_validator(mode="after")
     def validate_configuration(self) -> "Settings":
-        """Validate that the profile name is valid.
-
-        Args:
-        Returns:
-            The validated settings.
-
-        Raises:
-            ValueError: If the profile is not recognized.
-        """
-        # Import here to avoid circular imports
-        from openmarkets.core.mcpserver import _SERVICE_PROFILES
-
-        if self.profile not in _SERVICE_PROFILES:
-            available = ", ".join(sorted(_SERVICE_PROFILES.keys()))
-            raise ValueError(f"Invalid profile '{self.profile}'. Must be one of: {available}")
+        """Validate workflow selection and dependent authentication/signing settings."""
+        self.profile = self.profile.strip().lower().replace("-", "_")
+        select_surface(self.profile, self.modules, self.providers)
         if self.http_auth_enabled and not self.http_auth_secret.strip():
             raise ValueError("http_auth_secret must be non-empty when http_auth_enabled is true")
         parse_request_state_keys(self.request_state_keys)

@@ -188,6 +188,3 @@ class FinancialsService(ServiceAdapter):
                 }
             )
         )
-
-
-financials_service = FinancialsService()

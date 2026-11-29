@@ -141,6 +141,3 @@ class HoldingsService(ServiceAdapter):
                 }
             )
         )
-
-
-holdings_service = HoldingsService()

@@ -172,6 +172,3 @@ class AnalysisService(ServiceAdapter):
                 }
             )
         )
-
-
-analysis_service = AnalysisService()

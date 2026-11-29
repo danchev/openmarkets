@@ -14,6 +14,9 @@ from openmarkets.core.config import Settings
 def test_valid_profiles_are_accepted():
     """Verify that all valid profile names are accepted."""
     valid_profiles = [
+        "overview",
+        "research",
+        "trading",
         "full",
         "minimal",
         "equities",
@@ -38,9 +41,6 @@ def test_invalid_profile_raises_validation_error():
     invalid_profiles = [
         "invalid",
         "typo_profile",
-        "FULL",  # case-sensitive
-        "full ",  # trailing space
-        " full",  # leading space
         "",  # empty string
     ]
 
@@ -84,4 +84,9 @@ def test_profile_validation_error_message_shows_valid_options():
 def test_default_profile_is_valid():
     """Verify that the default profile is valid."""
     settings = Settings()
-    assert settings.profile == "full"
+    assert settings.profile == "overview"
+
+
+@pytest.mark.parametrize("profile", ["FULL", "full ", " full"])
+def test_profile_selection_normalizes_case_and_whitespace(profile):
+    assert Settings(profile=profile).profile == "full"

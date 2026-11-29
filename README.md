@@ -4,7 +4,7 @@
 [![PyPI - Downloads](https://static.pepy.tech/badge/openmarkets)](https://pypi.org/project/openmarkets)
 [![PyPI - Monthly Downloads](https://static.pepy.tech/badge/openmarkets/month)](https://pypi.org/project/openmarkets)
 [![Tests](https://github.com/danchev/openmarkets/actions/workflows/checks.yaml/badge.svg)](https://github.com/danchev/openmarkets/actions/workflows/checks.yaml)
-[![Tools](https://img.shields.io/badge/MCP%20Tools-127%20tools-blue)](https://github.com/danchev/openmarkets)
+[![Tools](https://img.shields.io/badge/MCP%20Tools-125%20tools-blue)](https://github.com/danchev/openmarkets)
 [![License](https://img.shields.io/badge/license-AGPLv3%2B-blue.svg)](LICENSE)
 
 A production-grade **Model Context Protocol (MCP) server** for agentic financial data retrieval and algorithmic market analysis. Open Markets connects LLM agents directly to real-time and historical financial intelligence across equities, fixed income, commodities, currencies, derivatives, funds, crypto, macroeconomic telemetry, SEC EDGAR regulatory disclosures, and quantitative portfolio risk analytics.
@@ -18,7 +18,7 @@ A production-grade **Model Context Protocol (MCP) server** for agentic financial
 Open Markets aggregates financial telemetry across institutional-grade data providers:
 - **SEC EDGAR Direct Ingestion Engine**: Official regulatory submissions, real-time 10-K annual reports, 10-Q quarterly reports, 8-K material events, Form 4 insider transactions, and structured US-GAAP interactive XBRL disclosures with direct document links.
 - **Federal Reserve Economic Data (FRED Engine)**: Comprehensive macroeconomic indicators (CPI Inflation, Core PCE, Effective Fed Funds Rate, SOFR, Nonfarm Payrolls, Unemployment, Real GDP, M2 Money Supply, Fed Balance Sheet, TIPS Breakeven Inflation, and Financial Stress).
-- **Wall Street Journal (WSJ Michelangelo Engine)**: High-resolution 1-minute intraday continuous ticks (with pre/post-market), continuous commodities & futures, server-side technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands), global equity benchmark indices, and sovereign bond curves.
+- **Wall Street Journal (WSJ Michelangelo Engine)**: High-resolution 1-minute intraday continuous ticks (with pre/post-market), continuous commodities & futures, price series for local technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands), global equity benchmark indices, and sovereign bond curves.
 - **Yahoo Finance Engine**: Complete fundamental statements, real-time quotes, options chains, analyst consensus, institutional ownership, ETF compositions, and screener queries.
 - **Quantitative Portfolio & Backtesting Engine**: Vectorized multi-asset Sharpe/Sortino ratios, Value-at-Risk (VaR/CVaR), correlation matrices, equal-risk-contribution allocation, constrained Markowitz Minimum Variance optimization, and SMA/RSI strategy backtesting.
 - **Green Markets (Bloomberg / Dow Jones)**: Weekly North American fertilizer price index benchmark.
@@ -33,8 +33,19 @@ All network requests use modern **Chrome TLS/JA3-impersonation** (`curl_cffi`), 
 ### Installation with `uvx`
 
 ```bash
-uvx openmarkets
+uvx --from 'openmarkets@latest' openmarkets
 ```
+
+The default `overview` profile exposes 12 curated tools. All providers are
+installed; select a workflow, module, or the full catalog at runtime:
+
+```bash
+uvx --from 'openmarkets@latest' openmarkets --profile sec
+uvx --from 'openmarkets@latest' openmarkets --profile full --providers wsj
+```
+
+A plain `pip install openmarkets` includes all provider dependencies. `--profile`,
+`--modules`, and `--providers` select the published tools. See [installation](docs/installation.md) for details.
 
 ### Usage with Claude Code
 
@@ -45,11 +56,12 @@ claude plugin marketplace add danchev/openmarkets
 claude plugin install openmarkets@openmarkets
 ```
 
-The plugin starts `openmarkets@latest` with `uvx` and registers all MCP tools automatically.
+The plugin installs `openmarkets@latest` with `uvx` and uses the 12-tool `overview`
+profile. Set `OPENMARKETS_PROFILE=full` or add `--profile full` to expose all tools.
 
 ### Usage with Cursor
 
-[![Install MCP Server](https://cursor.com/deeplink/mcp-install-light.svg)](https://cursor.com/en-US/install-mcp?name=openmarkets&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJvcGVubWFya2V0c0BsYXRlc3QiXX0=)
+[![Install MCP Server](https://cursor.com/deeplink/mcp-install-light.svg)](https://cursor.com/en-US/install-mcp?name=openmarkets&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyItLWZyb20iLCJvcGVubWFya2V0c0BsYXRlc3QiLCJvcGVubWFya2V0cyJdfQ==)
 
 ### Usage with Claude Desktop
 
@@ -64,7 +76,7 @@ Alternatively, add Open Markets to your Claude Desktop configuration (`~/Library
   "mcpServers": {
     "openmarkets": {
       "command": "uvx",
-      "args": ["openmarkets@latest"]
+      "args": ["--from", "openmarkets@latest", "openmarkets"]
     }
   }
 }
@@ -79,7 +91,7 @@ Add to `.vscode/mcp.json`:
   "servers": {
     "openmarkets": {
       "command": "uvx",
-      "args": ["openmarkets@latest"]
+      "args": ["--from", "openmarkets@latest", "openmarkets"]
     }
   }
 }
@@ -89,41 +101,43 @@ Add to `.vscode/mcp.json`:
 
 ## 🎯 Tool Profiles
 
-Open Markets supports granular server profiles to tailor tool exposure to specific LLM contexts:
+Profiles select workflows to limit the tools an LLM must consider:
 
 ```bash
-# Run with specific domain profile
-uvx openmarkets --profile equities
-uvx openmarkets --profile macro
-uvx openmarkets --profile quant
-uvx openmarkets --profile portfolio
-uvx openmarkets --profile sec
+uvx --from 'openmarkets@latest' openmarkets --profile research
+uvx --from 'openmarkets@latest' openmarkets --profile trading
+uvx --from 'openmarkets@latest' openmarkets --profile portfolio
+uvx --from 'openmarkets@latest' openmarkets --profile macro
+uvx --from 'openmarkets@latest' openmarkets --profile full
 ```
 
-| Profile | Exposed Services & Focus |
-| :--- | :--- |
-| **`full`** *(default)* | All 127 tools across all 17 services. |
-| **`equities`** | `stock`, `financials`, `analysis`, `holdings`, `options`, `portfolio`, `screener`, `sec`. |
-| **`quant`** | `stock`, `technical_analysis`, `sector_industry`, `markets`, `crypto`, `funds`, `commodities`, `fixed_income`, `forex`, `macroeconomics`, `portfolio`. |
-| **`portfolio`** | Multi-asset Sharpe/Sortino, Value-at-Risk (VaR/CVaR), correlation matrices, equal-risk-contribution risk parity, Minimum Variance, rolling Beta, and strategy backtesters. |
-| **`macro`** | `commodities`, `fixed_income`, `forex`, `markets`, `sector_industry`, `macroeconomics`. |
-| **`sec`** | Direct SEC EDGAR submissions, 10-K, 10-Q, 8-K, Form 4, CIK search, and interactive XBRL financial statement facts. |
-| **`minimal`** | Essential 36 tools across stock, financial, analyst, and screener lookups. |
-| **`macroeconomics`** | US Inflation, PCE, labor markets, Fed rates, GDP, M2, liquidity, and financial stress. |
-| **`commodities`** | Physical commodities, energy, metals, softs, and fertilizer indices. |
-| **`fixed_income`**| Treasury yield curves and 10Y sovereign benchmark yield spreads. |
-| **`forex`** | Foreign exchange rates, DXY dollar index, and currency conversions. |
-| **`crypto`** | Top cryptocurrencies, historical crypto pricing, and fear & greed index proxy. |
+| Profile | Tools | Focus |
+| :--- | ---: | :--- |
+| **`overview`** (default) | 12 | Curated asset information, news, fundamentals, screening, markets and rates. |
+| **`research`** | 12 | Company fundamentals, estimates, ownership, filings and peers. |
+| **`trading`** | 12 | Price history, technical analysis and options analytics. |
+| **`portfolio`** | 9 | Risk, allocation, correlation, factors and backtesting. |
+| **`macro`** | 28 | Economy, rates, currencies, commodities and market conditions. |
+| **`full`** | 125 | Every tool across all 17 modules. |
+
+Each module is also a complete specialist profile, such as `sec`, `financials`,
+`funds`, or `options`. `--modules` overrides the workflow with complete modules;
+`--providers` then filters that selection and enables its data sources.
+Shared history, indicator and index tools accept `source="yahoo"` or `source="wsj"`;
+their results report actual source and adjustment policy. No automatic fallback occurs. The former names `minimal`, `equities`,
+and `quant` now alias `overview`, `research`, and `portfolio`. Existing clients
+that require the previous broad surface should choose `--profile full` or explicit
+modules. See [installation](docs/installation.md) for the selection rules.
 
 ---
 
-## 🛠️ Complete Directory of 127 MCP Tools
+## 🛠️ Complete Directory of 125 MCP Tools
 
-Open Markets publishes **127 strictly-typed, Pydantic-validated tools** across **17 domain services**:
+Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across **17 domain services**:
 
 
 
-### 1. Stock & Equities (`StockService` — 18 tools)
+### 1. Stock & Equities (`StockService` — 15 tools)
 - `get_fast_info(ticker)`: Fast summary with real-time price, market cap, 52-week bounds, and currency.
 - `get_info(ticker)`: Exhaustive company metadata, valuation ratios, enterprise multiples, and governance.
 - `get_curated_info(ticker)`: Context-efficient company fundamentals with 33 essential metrics.
@@ -139,18 +153,17 @@ Open Markets publishes **127 strictly-typed, Pydantic-validated tools** across *
 - `get_price_target(ticker)`: Analyst consensus price targets (Low, Mean, Median, High).
 - `get_quick_technical_indicators(ticker)`: Lightweight 50-day & 200-day moving average levels.
 - `get_valuation_history(ticker)`: Quarterly & annual historical valuation ratios (P/E, P/S, P/B, EV/EBITDA).
-- `get_wsj_stock_history(ticker, timeframe, step)`: WSJ institutional price history with custom timeframes.
-- `get_wsj_intraday_bars(ticker)`: Continuous 1-minute intraday tick data including pre-market and after-hours.
-- `get_wsj_bollinger_bands(ticker, timeframe, window, num_std)`: Server-side calculated Bollinger Bands directly from WSJ.
 
-### 2. Technical Analysis (`TechnicalAnalysisService` — 7 tools)
+### 2. Technical Analysis (`TechnicalAnalysisService` — 8 tools)
 - `get_technical_indicators(ticker, period)`: Comprehensive moving averages and 52-week position metrics.
 - `get_volatility_metrics(ticker, period)`: Annualized volatility, maximum daily gains/losses, win/loss day ratios.
 - `get_support_resistance_levels(ticker, period)`: Identified dynamic support and resistance price floors/ceilings.
-- `get_wsj_sma(ticker, window, timeframe, step)`: Server-side computed Simple Moving Average (SMA) via WSJ Michelangelo.
-- `get_wsj_ema(ticker, window, timeframe, step)`: Server-side computed Exponential Moving Average (EMA).
-- `get_wsj_rsi(ticker, window, timeframe, step)`: Server-side computed Relative Strength Index (RSI momentum).
-- `get_wsj_macd(ticker, fast_window, slow_window, signal_window)`: Server-side computed MACD Line, Signal Line, and Histogram.
+
+- `get_sma(ticker, window, period, interval, source)`: Locally computed simple moving-average series.
+- `get_ema(ticker, window, period, interval, source)`: SMA-seeded exponential moving-average series.
+- `get_rsi(ticker, window, period, interval, source)`: Wilder RSI with explicit warm-up handling.
+- `get_macd(ticker, fast_window, slow_window, signal_window, source)`: MACD, signal and histogram using shared local calculations.
+- `get_bollinger_bands(ticker, window, multiplier, source)`: Bands using population standard deviation.
 
 ### 3. Financial Statements & SEC Filings (`FinancialsService` — 9 tools)
 - `get_curated_financials(ticker)`: Context-efficient financial performance and solvency snapshot.
@@ -295,7 +308,7 @@ Open Markets can be run as a standalone HTTP service supporting SSE streaming, B
 
 ```bash
 # Run streamable HTTP server with auth
-uvx openmarkets@latest \
+uvx --from 'openmarkets@latest' openmarkets \
   --transport http \
   --host 0.0.0.0 \
   --port 8000 \

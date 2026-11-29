@@ -244,6 +244,3 @@ class SECService(ServiceAdapter):
             List of SECCIKLookupResult matches.
         """
         return self.repository.search_cik(query=query, limit=limit)
-
-
-sec_service = SECService()

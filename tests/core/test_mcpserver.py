@@ -7,25 +7,27 @@ from mcp import Client
 
 import openmarkets
 import openmarkets.core.mcpserver as mcpserver
+from openmarkets.core.profiles import MODULES, load_service
+from openmarkets.core.runtime import ProviderRuntime
 
 _SERVICE_NAMES = [
-    "analysis_service",
-    "commodities_service",
-    "crypto_service",
-    "financials_service",
-    "fixed_income_service",
-    "forex_service",
-    "funds_service",
-    "holdings_service",
-    "macroeconomics_service",
-    "markets_service",
-    "options_service",
-    "portfolio_service",
-    "screener_service",
-    "sec_service",
-    "sector_industry_service",
-    "stock_service",
-    "technical_analysis_service",
+    "AnalysisService",
+    "CommoditiesService",
+    "CryptoService",
+    "FinancialsService",
+    "FixedIncomeService",
+    "ForexService",
+    "FundsService",
+    "HoldingsService",
+    "MacroeconomicsService",
+    "MarketsService",
+    "OptionsService",
+    "PortfolioService",
+    "ScreenerService",
+    "SECService",
+    "SectorIndustryService",
+    "StockService",
+    "TechnicalAnalysisService",
 ]
 
 
@@ -45,7 +47,7 @@ def _stub_all_services(monkeypatch, *, failing: str | None = None) -> None:
     for name in _SERVICE_NAMES:
         side_effect = Exception("fail") if name == failing else None
         monkeypatch.setattr(
-            getattr(mcpserver, name),
+            next(load_service(key) for key, spec in MODULES.items() if spec.service_class == name),
             "register_tool_methods",
             mock.Mock(side_effect=side_effect),
         )
@@ -99,7 +101,7 @@ def test_cors_middleware_defaults_to_wildcard(monkeypatch, make_middleware_spy_a
 
 
 def test_create_mcp_registers_all(monkeypatch):
-    config = mock.Mock(cors_allow_origins="*")
+    config = mcpserver.Settings(cors_allow_origins="*")
     config.timeout = 5.0
     mcp_instance = mock.Mock()
     monkeypatch.setattr(mcpserver, "CORSMCPServer", mock.Mock(return_value=mcp_instance))
@@ -113,7 +115,7 @@ def test_create_mcp_registers_all(monkeypatch):
 
 def test_create_mcp_passes_configured_origins(monkeypatch):
     """The factory forwards settings-derived origins to the server."""
-    config = mock.Mock()
+    config = mcpserver.Settings()
     config.name = "Test Server"
     config.cors_allow_origins = "https://a.example,https://b.example"
     config.timeout = 5.0
@@ -175,7 +177,7 @@ def test_parse_allowed_origins_preserves_first_occurrence_order():
 def test_create_mcp_uses_get_settings_when_not_provided(monkeypatch):
     mcp_instance = mock.Mock()
     monkeypatch.setattr(mcpserver, "CORSMCPServer", mock.Mock(return_value=mcp_instance))
-    get_settings_mock = mock.Mock(return_value=mock.Mock(cors_allow_origins="*", timeout=5.0))
+    get_settings_mock = mock.Mock(return_value=mcpserver.Settings(cors_allow_origins="*", timeout=5.0))
     monkeypatch.setattr(mcpserver, "get_settings", get_settings_mock)
     _stub_all_services(monkeypatch)
 
@@ -186,16 +188,33 @@ def test_create_mcp_uses_get_settings_when_not_provided(monkeypatch):
 
 
 def test_create_mcp_register_exception(monkeypatch):
-    config = mock.Mock(cors_allow_origins="*")
+    config = mcpserver.Settings(cors_allow_origins="*")
     config.timeout = 5.0
     mcp_instance = mock.Mock()
     monkeypatch.setattr(mcpserver, "CORSMCPServer", mock.Mock(return_value=mcp_instance))
     monkeypatch.setattr(mcpserver, "get_settings", mock.Mock(return_value=config))
-    _stub_all_services(monkeypatch, failing="analysis_service")
+    _stub_all_services(monkeypatch, failing="AnalysisService")
     monkeypatch.setattr(mcpserver, "logger", mock.Mock())
 
     with pytest.raises(RuntimeError):
         mcpserver.create_mcp(config)
+
+
+@pytest.mark.parametrize("failure", [RuntimeError("SDK construction failed"), KeyboardInterrupt()])
+def test_sdk_constructor_failure_releases_allocated_runtime(monkeypatch, failure):
+    runtime = ProviderRuntime()
+    monkeypatch.setattr(mcpserver, "ProviderRuntime", mock.Mock(return_value=runtime))
+    monkeypatch.setattr(mcpserver.MCPServer, "__init__", mock.Mock(side_effect=failure))
+    try:
+        with pytest.raises(type(failure)) as error:
+            mcpserver.create_mcp(mcpserver.Settings(profile="sec"))
+        assert error.value is failure
+        with pytest.raises(RuntimeError, match="closed"):
+            _ = runtime.session
+        with pytest.raises(RuntimeError, match="closed"):
+            runtime.execution.gather({"work": lambda: 1})
+    finally:
+        runtime.close()
 
 
 def test_published_tool_surface_is_explicit():
@@ -206,9 +225,9 @@ def test_published_tool_surface_is_explicit():
     """
     import openmarkets.services as services
 
-    published = {name: getattr(services, name).tool_names() for name in services.__all__}
+    published = {name: getattr(services, name)().tool_names() for name in services.__all__}
 
-    assert sum(len(names) for names in published.values()) == 127
+    assert sum(len(names) for names in published.values()) == 125
     for names in published.values():
         assert names, "every service must publish at least one tool"
         assert all(
@@ -219,9 +238,9 @@ def test_published_tool_surface_is_explicit():
 @pytest.mark.asyncio
 async def test_published_tools_have_directory_quality_metadata():
     """Keep every tool within Anthropic's directory metadata constraints."""
-    tools = await mcpserver.create_mcp(mcpserver.Settings()).list_tools()
+    tools = await mcpserver.create_mcp(mcpserver.Settings(profile="full")).list_tools()
 
-    assert len(tools) == 127
+    assert len(tools) == 125
     for published_tool in tools:
         assert len(published_tool.name) <= 64
         assert published_tool.title
@@ -258,7 +277,7 @@ def test_readme_tool_catalog_matches_published_surface():
         )
         for match in sections
     }
-    published = {type(service).__name__: set(service.tool_names()) for service in mcpserver._SERVICES}
+    published = {service.__name__: set(service().tool_names()) for service in (load_service(name) for name in MODULES)}
 
     assert set(documented) == set(published)
     for service_class, tool_names in published.items():

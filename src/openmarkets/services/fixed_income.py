@@ -88,6 +88,3 @@ class FixedIncomeService(ServiceAdapter):
             timeframe=timeframe,
             step=step,
         )
-
-
-fixed_income_service = FixedIncomeService()

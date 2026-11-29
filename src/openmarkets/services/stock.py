@@ -318,6 +318,3 @@ class StockService(ServiceAdapter):
                 cryptocurrencies).
         """
         return self.repository.get_valuation_history(ticker, freq, periods)
-
-
-stock_service = StockService()

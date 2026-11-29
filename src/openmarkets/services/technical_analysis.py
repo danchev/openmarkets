@@ -295,6 +295,3 @@ class TechnicalAnalysisService(ServiceAdapter):
             extended_hours=extended_hours,
             adjusted=adjusted,
         )
-
-
-technical_analysis_service = TechnicalAnalysisService()

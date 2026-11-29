@@ -133,6 +133,3 @@ class CommoditiesService(ServiceAdapter):
             FertilizerIndexSeries with latest price index and historical observations.
         """
         return self.fertilizer_repository.get_fertilizer_index()
-
-
-commodities_service = CommoditiesService()
