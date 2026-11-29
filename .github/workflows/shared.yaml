@@ -12,17 +12,19 @@ env:
 jobs:
   distribution:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          version: 0.12.2
+          version: 0.13.10
       - run: uv build
       - run: uv run --no-project --python 3.12 python scripts/check_release.py --wheel dist/*.whl
-      - run: uvx --from twine==6.2.0 twine check --strict dist/*
+      - name: Verify clean installation and runtime selections
+        run: uv run --no-project --python 3.12 python scripts/check_install.py dist/*.whl
+      - run: uvx --from twine==7.0.0 twine check --strict dist/*
       - run: uv run --frozen --group docs mkdocs build --strict
 
   required:
@@ -47,10 +49,10 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          version: 0.12.2
+          version: 0.13.10
 
       - name: Audit locked dependencies
         run: uv audit --locked
@@ -58,7 +60,7 @@ jobs:
       # uv's malware check is preview functionality. Keep it isolated here so
       # a future uv change cannot alter the normal test-matrix installation.
       - name: Sync with malware checks enabled
-        run: uv --preview-features malware-check sync --locked --all-groups --all-extras --python 3.13
+        run: uv --preview-features malware-check sync --locked --all-groups --python 3.13
         env:
           UV_MALWARE_CHECK: "1"
 
@@ -69,12 +71,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          version: 0.12.2
+          version: 0.13.10
       - name: Install dependencies
-        run: uv sync --frozen --all-extras --python 3.11
+        run: uv sync --frozen --python 3.11
 
       - uses: pre-commit/action@2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd # v3.0.1
         with:
@@ -102,13 +104,13 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          version: 0.12.2
+          version: 0.13.10
 
       - name: Install the project
-        run: uv sync ${{ matrix.dep-resolution.install-flags }} --all-extras --python ${{ matrix.python-version }}
+        run: uv sync ${{ matrix.dep-resolution.install-flags }} --python ${{ matrix.python-version }}
 
       - name: Run pytest
         run: uv run ${{ matrix.dep-resolution.install-flags }} --no-sync pytest

@@ -4,7 +4,9 @@
       "type": "stdio",
       "command": "uvx",
       "args": [
-        "openmarkets@latest"
+        "--from",
+        "openmarkets@latest",
+        "openmarkets"
       ]
     }
   }

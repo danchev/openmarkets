@@ -16,7 +16,14 @@
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "--with",
+          "value": "openmarkets==0.1.0b1"
+        }
+      ]
     }
   ]
 }
