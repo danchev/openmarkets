@@ -29,40 +29,42 @@ def release_tree(tmp_path):
 
 def test_release_launchers_install_all_providers(release_tree):
     check_release(release_tree)
-    readme = (release_tree / "README.md").read_text()
+    readme = (release_tree / "README.md").read_text(encoding="utf-8")
     encoded = re.search(r"install-mcp\?name=openmarkets&config=([A-Za-z0-9+/=]+)", readme)
     assert encoded is not None
     cursor_config = json.loads(base64.b64decode(encoded.group(1)))
-    plugin = json.loads((release_tree / "plugins/openmarkets/.mcp.json").read_text())["mcpServers"]["openmarkets"]
+    plugin = json.loads((release_tree / "plugins/openmarkets/.mcp.json").read_text(encoding="utf-8"))["mcpServers"][
+        "openmarkets"
+    ]
     assert cursor_config == {"command": plugin["command"], "args": plugin["args"]}
 
 
 @pytest.mark.parametrize("value", [None, "openmarkets==0.0.0", "openmarkets[all]=={version}"])
 def test_registry_cannot_drop_or_mismatch_full_install(release_tree, value):
     path = release_tree / "server.json"
-    registry = json.loads(path.read_text())
+    registry = json.loads(path.read_text(encoding="utf-8"))
     package = registry["packages"][0]
     if value is None:
         package.pop("runtimeArguments")
     else:
         package["runtimeArguments"][0]["value"] = value.format(version=registry["version"])
-    path.write_text(json.dumps(registry))
+    path.write_text(json.dumps(registry), encoding="utf-8")
     with pytest.raises(ValueError, match="Registry launcher must install the matching package version"):
         check_release(release_tree)
 
 
 def test_plugin_rejects_obsolete_extras(release_tree):
     path = release_tree / "plugins/openmarkets/.mcp.json"
-    config = json.loads(path.read_text())
+    config = json.loads(path.read_text(encoding="utf-8"))
     config["mcpServers"]["openmarkets"]["args"] = ["--from", "openmarkets[all]@latest", "openmarkets"]
-    path.write_text(json.dumps(config))
+    path.write_text(json.dumps(config), encoding="utf-8")
     with pytest.raises(ValueError, match="Plugin launcher differs"):
         check_release(release_tree)
 
 
 @pytest.mark.parametrize("wrapper", ["mkt", "mcp-server-yfinance"])
 def test_legacy_wrappers_install_default_server(wrapper):
-    metadata = tomllib.loads((ROOT / "other" / wrapper / "pyproject.toml").read_text())
+    metadata = tomllib.loads((ROOT / "other" / wrapper / "pyproject.toml").read_text(encoding="utf-8"))
     dependencies = [Requirement(value) for value in metadata["project"]["dependencies"]]
     openmarkets = next(dependency for dependency in dependencies if dependency.name == "openmarkets")
     assert not openmarkets.extras
