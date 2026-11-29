@@ -1,3 +1,12 @@
-import runpy
+"""Compatibility launcher for the OpenMarkets server."""
 
-runpy.run_module("openmarkets.__main__", run_name="__main__", alter_sys=True)
+
+def main() -> None:
+    """Delegate execution without starting a server while importing this module."""
+    from openmarkets.core.server import main as run_server
+
+    run_server()
+
+
+if __name__ == "__main__":
+    main()

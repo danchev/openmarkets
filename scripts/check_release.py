@@ -17,6 +17,9 @@ def check(root: Path, tag: str | None = None, wheel: Path | None = None) -> None
     packages = registry["packages"]
     if not packages or any(p["identifier"] != project["name"] or p["version"] != version for p in packages):
         raise ValueError("Registry package differs from project name/version")
+    full_install = {"type": "named", "name": "--with", "value": f"{project['name']}=={version}"}
+    if any(p.get("runtimeHint") != "uvx" or p.get("runtimeArguments") != [full_install] for p in packages):
+        raise ValueError("Registry launcher must install the matching package version")
     marker = f"<!-- mcp-name: {registry['name']} -->"
     if marker not in (root / "README.md").read_text():
         raise ValueError("README is missing the MCP Registry ownership marker")
@@ -29,7 +32,7 @@ def check(root: Path, tag: str | None = None, wheel: Path | None = None) -> None
         if (entry["name"], entry["version"]) != (plugin["name"], plugin["version"]):
             raise ValueError("Marketplace and plugin name/version differ")
         config = json.loads((plugin_root / ".mcp.json").read_text())["mcpServers"]["openmarkets"]
-        if config["command"] != "uvx" or config["args"] != ["openmarkets@latest"]:
+        if config["command"] != "uvx" or config["args"] != ["--from", "openmarkets@latest", "openmarkets"]:
             raise ValueError("Plugin launcher differs from the supported installation command")
     if tag is not None and tag not in (version, f"v{version}"):
         raise ValueError(f"Release tag {tag!r} does not match package version {version!r}")

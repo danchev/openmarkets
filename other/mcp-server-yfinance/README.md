@@ -40,7 +40,7 @@ This MCP server can be used with various LLM applications that support the Model
     "yfinance": {
       "command": "uvx",
       "args": [
-        "openmarkets@latest"
+        "--from", "openmarkets@latest", "openmarkets"
       ]
     }
   }
@@ -53,7 +53,7 @@ This MCP server can be used with various LLM applications that support the Model
 
 For quick installation, use one of the one-click installation buttons below:
 
-[![Install with UVX in VS Code](https://img.shields.io/badge/VS_Code-UV-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=yfinance&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22openmarkets%22%5D%7D) [![Install with UVX in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-UV-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=yfinance&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22openmarkets%22%5D%7D&quality=insiders)
+[![Install with UVX in VS Code](https://img.shields.io/badge/VS_Code-UV-0098FF?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=yfinance&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22openmarkets%5Ball%5D%40latest%22%2C%22openmarkets%22%5D%7D) [![Install with UVX in VS Code Insiders](https://img.shields.io/badge/VS_Code_Insiders-UV-24bfa5?style=flat-square&logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=yfinance&config=%7B%22command%22%3A%22uvx%22%2C%22args%22%3A%5B%22--from%22%2C%22openmarkets%5Ball%5D%40latest%22%2C%22openmarkets%22%5D%7D&quality=insiders)
 
 For manual installation, add the following JSON block to your User Settings (JSON) file in VS Code. You can do this by pressing `Ctrl + Shift + P` and typing `Preferences: Open Settings (JSON)`.
 
@@ -70,7 +70,7 @@ Optionally, you can add it to a file called `.vscode/mcp.json` in your workspace
       "yfinance": {
         "command": "uvx",
         "args": [
-          "openmarkets@latest"
+          "--from", "openmarkets@latest", "openmarkets"
         ]
       }
     }
@@ -197,7 +197,7 @@ This list reflects the tools registered in the codebase and their main arguments
 To test the MCP server locally, install the `uvx` and `npx` and run the following command:
 
 ```bash
-npx @modelcontextprotocol/inspector uvx openmarkets@latest
+npx @modelcontextprotocol/inspector uvx --from 'openmarkets@latest' openmarkets
 ```
 
 This command will start the MCP server and open the MCP Inspector in your default web browser. You can then interact with the server and test its functionality.
