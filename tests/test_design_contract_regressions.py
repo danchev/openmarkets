@@ -117,12 +117,16 @@ def test_wsj_decoder_rejects_corruption_instead_of_truncating(ticks, rows):
 def test_public_constraints_reach_mcp_schema():
     from openmarkets.core.mcpserver import create_mcp, export_schema
 
-    tools = {tool["name"]: tool["inputSchema"] for tool in export_schema(create_mcp(Settings(profile="full")))}
+    contracts = {tool["name"]: tool for tool in export_schema(create_mcp(Settings(profile="full")))}
+    tools = {name: tool["inputSchema"] for name, tool in contracts.items()}
     assert "enum" in tools["get_market_summary"]["$defs"]["MarketType"]
     assert tools["get_market_status"]["$defs"]["MarketStatusRegion"]["enum"] == ["US"]
     assert "enum" in tools["get_sector_overview"]["$defs"]["SectorEnum"]
     count = tools["search_screener_matches"]["properties"]["count"]
     assert (count["minimum"], count["maximum"]) == (1, 250)
+    for name, model in (("get_option_chain", "CallOption"), ("get_options_skew", "SkewPoint")):
+        quote = contracts[name]["outputSchema"]["$defs"][model]["properties"]["quote_status"]
+        assert quote["readOnly"] and "crossed" in quote["enum"]
     concept = tools["get_sec_xbrl_concept_timeseries"]["properties"]["concept"]["description"]
     assert "uppercase" in concept and "case-sensitive" in concept
 

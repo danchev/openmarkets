@@ -19,6 +19,7 @@ from openmarkets.schemas.options import (
     OptionsSkew,
     OptionsVolumeAnalysis,
     OptionUnderlying,
+    OptionVolumeCoverage,
     PriceRange,
     PutOption,
     SkewPoint,
@@ -160,15 +161,16 @@ class YFinanceOptionsRepository(ProviderAdapter):
             raise DataUnavailableError(f"No options data available for {ticker}.")
         calls = option_chain.calls
         puts = option_chain.puts
+        call_volume = self._get_column_sum(calls, "volume")
+        put_volume = self._get_column_sum(puts, "volume")
         return OptionsVolumeAnalysis(
-            total_call_volume=self._get_column_sum(calls, "volume"),
-            total_put_volume=self._get_column_sum(puts, "volume"),
+            total_call_volume=call_volume,
+            total_put_volume=put_volume,
+            call_volume_coverage=self._volume_coverage(calls),
+            put_volume_coverage=self._volume_coverage(puts),
             total_call_open_interest=self._get_column_sum(calls, "openInterest"),
             total_put_open_interest=self._get_column_sum(puts, "openInterest"),
-            put_call_ratio_volume=self._safe_ratio(
-                self._get_column_sum(puts, "volume"),
-                self._get_column_sum(calls, "volume"),
-            ),
+            put_call_ratio_volume=self._safe_ratio(put_volume, call_volume),
             put_call_ratio_oi=self._safe_ratio(
                 self._get_column_sum(puts, "openInterest"),
                 self._get_column_sum(calls, "openInterest"),
@@ -239,13 +241,13 @@ class YFinanceOptionsRepository(ProviderAdapter):
         )
 
     def _extract_skew(self, contracts) -> list[dict] | None:
-        """Extract skew (implied volatility by strike) from an option side.
+        """Extract implied volatility and its available quote context.
 
         Args:
             contracts: DataFrame of either call or put contracts.
 
         Returns:
-            A list of strike/impliedVolatility records, an empty list when
+            A list of skew records, an empty list when
             there are no contracts, or None when the required columns are
             absent.
         """
@@ -253,7 +255,18 @@ class YFinanceOptionsRepository(ProviderAdapter):
             return []
         if "strike" not in contracts.columns or "impliedVolatility" not in contracts.columns:
             return None
-        return contracts[["strike", "impliedVolatility"]].to_dict("records")
+        fields = [
+            "strike",
+            "impliedVolatility",
+            "contractSymbol",
+            "bid",
+            "ask",
+            "volume",
+            "openInterest",
+            "lastTradeDate",
+        ]
+        frame = contracts[contracts.columns.intersection(fields)].astype(object)
+        return frame.where(frame.notna(), None).to_dict("records")
 
     def _get_option_chain_for_expiration(self, stock, expiration_date: str | None):
         """Helper to get option chain for a given expiration date or first available."""
@@ -270,9 +283,17 @@ class YFinanceOptionsRepository(ProviderAdapter):
 
     def _get_column_sum(self, dataframe, column_name: str) -> float:
         """Get a finite numeric column sum."""
+        if dataframe.empty:
+            return 0.0
         if column_name not in dataframe.columns:
             raise ProviderContractError(f"Missing required options column '{column_name}'.")
         result = float(dataframe[column_name].sum())
         if not math.isfinite(result):
             raise ProviderContractError(f"Options column '{column_name}' produced a non-finite sum.")
         return result
+
+    def _volume_coverage(self, contracts) -> OptionVolumeCoverage:
+        return OptionVolumeCoverage(
+            total_contracts=len(contracts),
+            contracts_with_volume=int(contracts["volume"].count()) if len(contracts) else 0,
+        )
