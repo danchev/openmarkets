@@ -82,14 +82,9 @@ class HoldingsService(ServiceAdapter):
 
     @tool
     def get_mutual_fund_holdings(self, ticker: Ticker) -> list[StockMutualFundHoldings]:
-        """
-        Retrieve mutual fund holdings for a given ticker.
+        """List mutual funds that own shares of the given security.
 
-        Args:
-            ticker (str): The symbol of the security.
-
-        Returns:
-            Any: Mutual fund holdings data from the repository.
+        Use get_fund_top_holdings to see the securities in an ETF or mutual fund portfolio.
         """
         return self.repository.get_mutual_fund_holdings(ticker)
 
