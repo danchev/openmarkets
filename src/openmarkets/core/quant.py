@@ -658,9 +658,10 @@ def run_moving_average_crossover(
     initial_capital: float = 10000.0,
     slippage_bps: float = 0.0,
 ) -> dict[str, Any]:
-    """Execute Moving Average Crossover (Golden Cross / Death Cross) rule-based backtest.
+    """Backtest a moving-average trend strategy.
 
-    Buys when fast MA crosses above slow MA; exits to cash when fast MA crosses below slow MA.
+    Targets long when the fast average exceeds the slow average, including at first eligibility.
+    Targets cash during warmup and whenever the fast average is at or below the slow average.
     Signals execute at the next observation's close. ``slippage_bps`` is a
     proportional cost on equity at that close, charged per entry or exit.
     Strategy and gross buy-and-hold use the full input history; the strategy
