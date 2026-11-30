@@ -198,7 +198,7 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 ### 6. Institutional Holdings & Insider Trades (`HoldingsService` — 6 tools)
 - `get_major_holders(ticker)`: Ownership breakdown (Insiders, Institutions, Float percentages).
 - `get_institutional_holdings(ticker)`: Top institutional asset managers (Vanguard, BlackRock, etc.) and shares held.
-- `get_mutual_fund_holdings(ticker)`: Top mutual fund holders and portfolio portfolio position weights.
+- `get_mutual_fund_holdings(ticker)`: Mutual funds that own shares of the ticker. Use `get_fund_top_holdings` for the securities held inside a fund.
 - `get_insider_purchases(ticker)`: Six-month insider purchase/sale share and transaction counts.
 - `get_insider_roster_holders(ticker)`: Key company officers and board member share positions.
 - `get_full_holdings(ticker)`: Unified institutional and insider ownership report.
