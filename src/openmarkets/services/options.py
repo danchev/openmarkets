@@ -77,6 +77,8 @@ class OptionsService(ServiceAdapter):
         """
         Retrieve the option contract chain for a given ticker and expiration date.
 
+        Each contract includes a status for its displayed bid and ask. The provider does not supply a quote timestamp.
+
         Args:
             ticker (str): The symbol of the security.
             expiration (date | None, optional): The expiration date. If None, uses the nearest expiration.
@@ -117,7 +119,9 @@ class OptionsService(ServiceAdapter):
     @tool
     def get_options_volume_analysis(self, ticker: Ticker, expiration_date: str | None = None) -> OptionsVolumeAnalysis:
         """
-        Retrieve options volume analysis for a given ticker and expiration date.
+        Retrieve reported option volume and open interest for a ticker and expiration.
+
+        Volume coverage counts reported contracts on each side. Sums and the volume ratio can reflect partial data.
 
         Args:
             ticker (str): The symbol of the security.
@@ -151,7 +155,10 @@ class OptionsService(ServiceAdapter):
     @tool
     def get_options_skew(self, ticker: Ticker, expiration_date: str | None = None) -> OptionsSkew:
         """
-        Retrieve options skew analysis for a given ticker and expiration date.
+        Retrieve provider-supplied implied volatility by strike, with displayed quote and trading context.
+
+        Points retain crossed and one-sided quotes with a quote status. The last trade timestamp describes the trade.
+        The provider does not supply a quote timestamp.
 
         Args:
             ticker (str): The symbol of the security.

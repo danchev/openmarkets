@@ -188,12 +188,12 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 
 ### 5. Options & Derivatives (`OptionsService` — 7 tools)
 - `get_option_expiration_dates(ticker)`: Available options chain expiration dates.
-- `get_option_chain(ticker, expiration_date)`: Complete options chain with calls and puts.
+- `get_option_chain(ticker, expiration_date)`: Provider option chain with calls, puts, and displayed quote status.
 - `get_call_options(ticker, expiration_date)`: Filtered call options with strike, bid/ask, volume, and open interest.
 - `get_put_options(ticker, expiration_date)`: Filtered put options.
-- `get_options_volume_analysis(ticker, expiration_date)`: Aggregate Put/Call volume and Open Interest ratios.
+- `get_options_volume_analysis(ticker, expiration_date)`: Reported volume and open interest, put/call ratios, and volume coverage by side.
 - `get_options_by_moneyness(ticker, expiration_date, moneyness_range)`: ITM, ATM, and OTM options filtered by moneyness.
-- `get_options_skew(ticker, expiration_date)`: Volatility smile and implied volatility (IV) skew metrics.
+- `get_options_skew(ticker, expiration_date)`: Provider implied volatility by strike, with displayed prices, quote status, and available trading context.
 
 ### 6. Institutional Holdings & Insider Trades (`HoldingsService` — 6 tools)
 - `get_major_holders(ticker)`: Ownership breakdown (Insiders, Institutions, Float percentages).

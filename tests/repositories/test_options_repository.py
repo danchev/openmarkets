@@ -111,12 +111,12 @@ def test_get_options_volume_analysis_no_expirations(options_repository, monkeypa
         options_repository.get_options_volume_analysis("AAPL")
 
 
-def test_get_options_volume_analysis_with_data(
-    options_repository, monkeypatch, dummy_ticker, dummy_option_chain, fake_dataframe
-):
+def test_get_options_volume_analysis_with_data(options_repository, monkeypatch, dummy_ticker, dummy_option_chain):
     """Test volume analysis with valid data."""
-    calls = fake_dataframe([{"volume": 10, "openInterest": 5}])
-    puts = fake_dataframe([{"volume": 20, "openInterest": 10}])
+    calls = pd.DataFrame(
+        [{"volume": 10, "openInterest": 5}, {"volume": 0, "openInterest": 0}, {"volume": None, "openInterest": 0}]
+    )
+    puts = pd.DataFrame([{"volume": 20, "openInterest": 10}])
     chain = dummy_option_chain(calls=calls, puts=puts)
 
     def maker(t, session=None):
@@ -127,6 +127,10 @@ def test_get_options_volume_analysis_with_data(
     assert out.total_call_volume == 10
     assert out.total_put_volume == 20
     assert out.put_call_ratio_volume == pytest.approx(20 / 10)
+    assert out.call_volume_coverage is not None
+    assert out.call_volume_coverage.model_dump() == {"total_contracts": 3, "contracts_with_volume": 2}
+    assert out.put_volume_coverage is not None
+    assert out.put_volume_coverage.model_dump() == {"total_contracts": 1, "contracts_with_volume": 1}
 
 
 def test_get_options_by_moneyness_errors(options_repository, monkeypatch, dummy_ticker):
@@ -234,8 +238,21 @@ def test_get_options_skew_keeps_usable_side(options_repository, monkeypatch, dum
 
 def test_get_options_skew_success(options_repository, monkeypatch, dummy_ticker, dummy_option_chain):
     """Test successful options skew calculation."""
-    calls = pd.DataFrame([{"strike": 100, "impliedVolatility": 0.5}])
-    puts = pd.DataFrame([{"strike": 100, "impliedVolatility": 0.4}])
+    trade_time = pd.Timestamp("2026-11-27T17:59:59Z")
+    calls = pd.DataFrame(
+        [
+            {
+                "strike": 100,
+                "impliedVolatility": 0.5,
+                "bid": 1.52,
+                "ask": 1.50,
+                "lastTradeDate": trade_time,
+                "openInterest": 4,
+            },
+            {"strike": 105, "impliedVolatility": None, "bid": 0.10, "ask": 0.20},
+        ]
+    )
+    puts = pd.DataFrame([{"strike": 100, "impliedVolatility": 0.4, "bid": 0.0, "ask": 0.1}])
     chain = dummy_option_chain(calls=calls, puts=puts)
 
     class T4:
@@ -248,7 +265,16 @@ def test_get_options_skew_success(options_repository, monkeypatch, dummy_ticker,
 
     monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": T4}))
     out = options_repository.get_options_skew("AAPL")
-    assert out.call_skew and out.put_skew
+    first, second = out.call_skew
+    assert first.quote_status == "crossed"
+    assert first.implied_volatility == 0.5
+    assert first.last_trade_date == trade_time
+    assert first.open_interest == 4
+    assert second.quote_status == "two_sided"
+    assert second.implied_volatility is None
+    assert second.last_trade_date is None
+    assert out.put_skew[0].quote_status == "one_sided"
+    assert out.model_dump()["call_skew"][0]["quote_status"] == "crossed"
 
 
 def test_get_option_chain_with_data(

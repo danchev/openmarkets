@@ -1,7 +1,9 @@
 from datetime import datetime
+from math import isfinite
+from typing import Literal
 
 import pandas as pd
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 
 class OptionUnderlying(BaseModel):
@@ -189,15 +191,38 @@ class OptionExpirationDate(BaseModel):
     date_: datetime = Field(..., description="Expiration date.", alias="date")
 
 
-class CallOption(BaseModel):
+class OptionQuote(BaseModel):
+    """Displayed option prices without a provider quote timestamp."""
+
+    # MCP uses the default schema mode for tool outputs. Quote status is serialized.
+    model_config = ConfigDict(json_schema_mode_override="serialization")
+
+    bid: float | None = Field(None, description="Displayed bid price.")
+    ask: float | None = Field(None, description="Displayed ask price.")
+
+    @computed_field
+    @property
+    def quote_status(self) -> Literal["unavailable", "invalid", "crossed", "one_sided", "locked", "two_sided"]:
+        """Classify displayed prices. Status does not measure freshness or executability."""
+        bid, ask = self.bid, self.ask
+        if bid is None or ask is None or not (isfinite(bid) and isfinite(ask)):
+            return "unavailable"
+        if bid < 0 or ask < 0:
+            return "invalid"
+        if bid > ask:
+            return "crossed"
+        if bid == 0:
+            return "one_sided" if ask > 0 else "unavailable"
+        return "locked" if bid == ask else "two_sided"
+
+
+class CallOption(OptionQuote):
     """Schema for a call option contract."""
 
     contract_symbol: str = Field(..., description="Option contract symbol.", alias="contractSymbol")
     last_trade_date: datetime = Field(..., description="Last trade date.", alias="lastTradeDate")
     strike: float = Field(..., description="Strike price.", alias="strike")
     last_price: float | None = Field(None, description="Last traded price, when quoted.", alias="lastPrice")
-    bid: float | None = Field(None, description="Bid price, when quoted.", alias="bid")
-    ask: float | None = Field(None, description="Ask price, when quoted.", alias="ask")
     change: float | None = Field(None, description="Change in price, when available.", alias="change")
     percent_change: float | None = Field(
         None, description="Percent change in price, when available.", alias="percentChange"
@@ -219,15 +244,13 @@ class CallOption(BaseModel):
         return value
 
 
-class PutOption(BaseModel):
+class PutOption(OptionQuote):
     """Schema for a put option contract."""
 
     contract_symbol: str = Field(..., description="Option contract symbol.", alias="contractSymbol")
     last_trade_date: datetime = Field(..., description="Last trade date.", alias="lastTradeDate")
     strike: float = Field(..., description="Strike price.", alias="strike")
     last_price: float | None = Field(None, description="Last traded price, when quoted.", alias="lastPrice")
-    bid: float | None = Field(None, description="Bid price, when quoted.", alias="bid")
-    ask: float | None = Field(None, description="Ask price, when quoted.", alias="ask")
     change: float | None = Field(None, description="Change in price, when available.", alias="change")
     percent_change: float | None = Field(
         None, description="Percent change in price, when available.", alias="percentChange"
@@ -257,15 +280,24 @@ class OptionContractChain(BaseModel):
     underlying: OptionUnderlying | None = Field(None, description="Underlying asset information.", alias="underlying")
 
 
+class OptionVolumeCoverage(BaseModel):
+    """Count the option contracts with reported volume, including explicit zeros."""
+
+    total_contracts: int = Field(..., description="Number of returned contracts on this side.")
+    contracts_with_volume: int = Field(..., description="Number of contracts with a reported volume.")
+
+
 class OptionsVolumeAnalysis(BaseModel):
     """Aggregate option volume and open interest, with put/call ratios."""
 
-    total_call_volume: float = Field(..., description="Summed call contract volume.")
-    total_put_volume: float = Field(..., description="Summed put contract volume.")
+    total_call_volume: float = Field(..., description="Sum of reported call contract volumes.")
+    total_put_volume: float = Field(..., description="Sum of reported put contract volumes.")
+    call_volume_coverage: OptionVolumeCoverage | None = Field(None, description="Coverage of call volume observations.")
+    put_volume_coverage: OptionVolumeCoverage | None = Field(None, description="Coverage of put volume observations.")
     total_call_open_interest: float = Field(..., description="Summed call open interest.")
     total_put_open_interest: float = Field(..., description="Summed put open interest.")
     put_call_ratio_volume: float | None = Field(
-        ..., description="Put/call volume ratio, None when call volume is zero."
+        ..., description="Ratio of reported put volume to reported call volume, None when the call sum is zero."
     )
     put_call_ratio_oi: float | None = Field(
         ..., description="Put/call open interest ratio, None when call open interest is zero."
@@ -288,12 +320,18 @@ class OptionsByMoneyness(BaseModel):
     puts: list[dict] = Field(..., description="Put contracts within the range.")
 
 
-class SkewPoint(BaseModel):
+class SkewPoint(OptionQuote):
     """Implied volatility at a single strike."""
 
     strike: float = Field(..., description="Contract strike price.")
     implied_volatility: float | None = Field(
-        None, alias="impliedVolatility", description="Implied volatility at this strike."
+        None, alias="impliedVolatility", description="Provider-supplied implied volatility as a fraction."
+    )
+    contract_symbol: str | None = Field(None, alias="contractSymbol", description="Option contract symbol.")
+    volume: float | None = Field(None, description="Reported contract trading volume.")
+    open_interest: float | None = Field(None, alias="openInterest", description="Reported open interest.")
+    last_trade_date: datetime | None = Field(
+        None, alias="lastTradeDate", description="Timestamp of the last trade. The quote timestamp is unavailable."
     )
 
 
@@ -303,5 +341,5 @@ class OptionsSkew(BaseModel):
     call_skew: list[SkewPoint] = Field(..., description="Call implied volatility by strike.")
     put_skew: list[SkewPoint] = Field(..., description="Put implied volatility by strike.")
     warning: str | None = Field(
-        None, description="Set when one side was malformed and returned empty; the other side is still valid."
+        None, description="Set when a side is omitted because strike or implied volatility is missing as a column."
     )
