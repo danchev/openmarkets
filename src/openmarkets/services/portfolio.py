@@ -263,13 +263,11 @@ class PortfolioService(ServiceAdapter):
             float, Field(ge=0, lt=10000, description="Execution slippage charged per entry or exit in basis points")
         ] = 0.0,
     ) -> BacktestResult:
-        """Execute Moving Average Crossover (Golden Cross / Death Cross) rule-based strategy backtest.
+        """Backtest a moving-average trend strategy.
 
-        Enters long position when fast MA crosses above slow MA; exits to cash when fast MA crosses below slow MA.
-        Calculates cumulative return, CAGR, benchmark buy & hold comparison, win rate, profit factor, and equity curve.
-        Strategy and benchmark share the full input-history evaluation period. Warmup is spent in zero-yield cash.
-        Signals execute at the next close; costs are proportional equity haircuts per entry/exit.
-        The buy-and-hold benchmark is gross of costs.
+        Targets long when the fast average exceeds the slow average, including on the first eligible observation
+        after warmup. Otherwise targets cash. Trades execute at the next close and incur proportional costs.
+        The strategy earns zero on cash. Gross buy-and-hold uses the full evaluation window, including warmup.
 
         Args:
             ticker: Asset ticker.

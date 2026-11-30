@@ -344,7 +344,7 @@ class QuantPortfolioRepository(ProviderAdapter):
         initial_capital: float = 10000.0,
         slippage_bps: float = 0.0,
     ) -> BacktestResult:
-        """Execute Moving Average Crossover (Golden Cross / Death Cross) rule-based backtest."""
+        """Backtest long or cash positions based on the fast and slow moving averages."""
         session = self.session
         sym = ticker.strip().upper()
         price_df = self._fetch_price_history([sym], period=period, session=session)
