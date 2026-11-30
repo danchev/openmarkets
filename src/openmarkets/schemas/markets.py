@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field
 
 
 class MarketType(str, Enum):
-    """Enumeration for market types."""
+    """Markets available for market summaries."""
 
     US = "US"
     GB = "GB"
@@ -16,6 +16,12 @@ class MarketType(str, Enum):
     COMMODITIES = "COMMODITIES"
     CURRENCIES = "CURRENCIES"
     CRYPTOCURRENCIES = "CRYPTOCURRENCIES"
+
+
+class MarketStatusRegion(str, Enum):
+    """Regions for which Yahoo reports a market session status."""
+
+    US = "US"
 
 
 class SummaryEntry(BaseModel):

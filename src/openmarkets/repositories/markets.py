@@ -16,6 +16,7 @@ from openmarkets.schemas.markets import (
     GlobalIndexQuote,
     GlobalMarketSnapshot,
     MarketStatus,
+    MarketStatusRegion,
     MarketSummary,
     SummaryEntry,
 )
@@ -67,19 +68,13 @@ class YFinanceMarketsRepository(ProviderAdapter):
 
     @yahoo_operation
     def get_market_status(self, market: str) -> MarketStatus:
-        """Retrieve market status information.
-
-        Args:
-            market: Market identifier.
-
-        Returns:
-            Market status data.
-        """
+        """Retrieve session status for a supported region."""
         import yfinance as yf
 
-        session = self.session
-        market_obj = yf.Market(market, session=session)
-        status = market_obj.status
+        region = MarketStatusRegion(market)
+        status = yf.Market(region.value, session=self.session).status
+        if status is None:
+            raise DataUnavailableError(f"No market session status available for {region.value}.")
         return decode_model(MarketStatus, status, "markets MarketStatus")
 
     def _benchmark_quote(self, alias: str, symbol: str, name: str, region: str) -> GlobalIndexQuote:

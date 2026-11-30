@@ -223,7 +223,7 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 
 ### 9. Global Markets & Volatility (`MarketsService` — 4 tools)
 - `get_market_summary(market)`: Regional market overview (US, Europe, Asia).
-- `get_market_status(market)`: Real-time open/closed status for major global exchanges.
+- `get_market_status(market)`: Current US market session status and trading hours. Pass `US`.
 - `get_global_indices()`: Live snapshot across world benchmark indices (S&P 500, Dow Jones, Nasdaq, Russell 2000, DAX 40, FTSE 100, CAC 40, Euro Stoxx 50, Nikkei 225, Hang Seng, VIX).
 - `get_volatility_vix()`: Real-time quote for CBOE Volatility Index (VIX / Wall Street Fear Gauge).
 
