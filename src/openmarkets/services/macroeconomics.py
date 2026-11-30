@@ -113,7 +113,7 @@ class MacroeconomicsService(ServiceAdapter):
     @tool
     @service_cached(ttl=600.0)
     def get_gdp_growth(self, limit: PositiveLimit = 20) -> GDPSummary:
-        """Retrieve US Real GDP and Nominal GDP output levels with quarter-over-quarter annualized growth rates.
+        """Retrieve US real and nominal GDP levels and annualized quarter-over-quarter growth in real GDP.
 
         Args:
             limit: Number of recent quarterly observations to include (default 20).
