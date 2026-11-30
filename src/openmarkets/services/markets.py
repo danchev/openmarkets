@@ -11,7 +11,14 @@ from openmarkets.core.provider import validate_provider_resources
 from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.repositories.markets import WSJMarketsRepository, YFinanceMarketsRepository
 from openmarkets.schemas.history import PriceSource
-from openmarkets.schemas.markets import GlobalIndexQuote, GlobalMarketSnapshot, MarketStatus, MarketSummary, MarketType
+from openmarkets.schemas.markets import (
+    GlobalIndexQuote,
+    GlobalMarketSnapshot,
+    MarketStatus,
+    MarketStatusRegion,
+    MarketSummary,
+    MarketType,
+)
 from openmarkets.services.adapter import ServiceAdapter, service_cached
 from openmarkets.services.utils import tool
 
@@ -72,13 +79,8 @@ class MarketsService(ServiceAdapter):
 
     @tool
     @service_cached(ttl=300.0)
-    def get_market_status(self, market: MarketType) -> MarketStatus:
-        """
-        Retrieve the current status of major market indices.
-
-        Returns:
-            dict: Market indices status data.
-        """
+    def get_market_status(self, market: MarketStatusRegion) -> MarketStatus:
+        """Retrieve the current US market session status and trading hours."""
         return self.repository.get_market_status(market=market)
 
     @tool

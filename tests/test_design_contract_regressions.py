@@ -119,6 +119,7 @@ def test_public_constraints_reach_mcp_schema():
 
     tools = {tool["name"]: tool["inputSchema"] for tool in export_schema(create_mcp(Settings(profile="full")))}
     assert "enum" in tools["get_market_summary"]["$defs"]["MarketType"]
+    assert tools["get_market_status"]["$defs"]["MarketStatusRegion"]["enum"] == ["US"]
     assert "enum" in tools["get_sector_overview"]["$defs"]["SectorEnum"]
     count = tools["search_screener_matches"]["properties"]["count"]
     assert (count["minimum"], count["maximum"]) == (1, 250)

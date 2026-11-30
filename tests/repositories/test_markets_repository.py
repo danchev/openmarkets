@@ -1,9 +1,26 @@
-"""Unit tests for WSJMarketsRepository."""
+"""Unit tests for market repositories."""
 
 from unittest.mock import patch
 
-from openmarkets.repositories.markets import WSJMarketsRepository
+import pytest
+
+from openmarkets.core.exceptions import DataUnavailableError
+from openmarkets.repositories.markets import WSJMarketsRepository, YFinanceMarketsRepository
 from openmarkets.schemas.markets import GlobalIndexQuote, GlobalMarketSnapshot
+
+
+def test_market_status_rejects_unsupported_region_before_fetching():
+    with patch("yfinance.Market") as market:
+        with pytest.raises(ValueError, match="RATES"):
+            YFinanceMarketsRepository().get_market_status("RATES")
+        market.assert_not_called()
+
+
+def test_missing_us_market_status_is_data_unavailable():
+    with patch("yfinance.Market") as market:
+        market.return_value.status = None
+        with pytest.raises(DataUnavailableError, match="US"):
+            YFinanceMarketsRepository().get_market_status("US")
 
 
 def test_wsj_get_global_indices():
