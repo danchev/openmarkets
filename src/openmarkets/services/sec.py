@@ -205,17 +205,23 @@ class SECService(ServiceAdapter):
         ticker: Annotated[str, "Stock ticker symbol (e.g. 'AAPL', 'MSFT', 'NVDA')"],
         concept: Annotated[
             str,
-            "US-GAAP XBRL concept or standard alias: 'REVENUES', 'NET_INCOME', 'GROSS_PROFIT', 'OPERATING_INCOME', 'ASSETS', 'LIABILITIES', 'STOCKHOLDERS_EQUITY', 'CASH', 'EPS', or exact tag name (e.g. 'Revenues', 'Assets')",
+            Field(
+                description="Use an uppercase alias ('REVENUES', 'NET_INCOME', 'GROSS_PROFIT', 'OPERATING_INCOME', "
+                "'ASSETS', 'LIABILITIES', 'STOCKHOLDERS_EQUITY', 'CASH', 'EPS') or an exact case-sensitive US-GAAP tag "
+                "(e.g. 'Revenues', 'Assets'). Alias spelling is case-sensitive."
+            ),
         ] = "REVENUES",
         limit: PositiveLimit = 20,
     ) -> SECXBRLConceptTimeseries:
         """Retrieve historical timeseries for a specific US-GAAP XBRL accounting concept directly from SEC filings.
 
+        Aliases select the matching tag with the latest reported period. The response identifies the selected tag.
+
         Extracts exact financial values, units, fiscal years, and fiscal periods filed in official 10-K and 10-Q reports.
 
         Args:
             ticker: Stock ticker symbol.
-            concept: US-GAAP tag or alias ('REVENUES', 'NET_INCOME', 'GROSS_PROFIT', 'ASSETS', 'CASH', 'EPS').
+            concept: Case-sensitive US-GAAP tag or one of the listed uppercase aliases.
             limit: Maximum historical observation periods to return.
 
         Returns:

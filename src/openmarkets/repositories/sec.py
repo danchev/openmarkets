@@ -1,10 +1,11 @@
 """Repository layer for SEC EDGAR regulatory filings and XBRL disclosures."""
 
-from typing import Any, Protocol
+from typing import Protocol
 
 from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.core.provider import ProviderAdapter, decode_model, provider_operation
 from openmarkets.core.sec import (
+    SECConceptData,
     build_sec_doc_url,
     decode_sec_concept,
     decode_sec_gaap_facts,
@@ -21,6 +22,7 @@ from openmarkets.schemas.sec import (
     SECFilingItem,
     SECXBRLCompanyFactsSummary,
     SECXBRLConceptTimeseries,
+    SECXBRLFactObservation,
 )
 
 # Common GAAP concept aliases to support intuitive financial analysis queries
@@ -29,7 +31,6 @@ GAAP_CONCEPT_ALIASES: dict[str, list[str]] = {
         "RevenueFromContractWithCustomerExcludingAssessedTax",
         "Revenues",
         "SalesRevenueNet",
-        "InterestAndDividendIncomeOperating",
     ],
     "NET_INCOME": [
         "NetIncomeLoss",
@@ -47,10 +48,7 @@ GAAP_CONCEPT_ALIASES: dict[str, list[str]] = {
     "LIABILITIES": [
         "Liabilities",
     ],
-    "STOCKHOLDERS_EQUITY": [
-        "StockholdersEquity",
-        "CommonStockValue",
-    ],
+    "STOCKHOLDERS_EQUITY": ["StockholdersEquity"],
     "CASH": [
         "CashAndCashEquivalentsAtCarryingValue",
         "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
@@ -60,6 +58,12 @@ GAAP_CONCEPT_ALIASES: dict[str, list[str]] = {
         "EarningsPerShareBasic",
     ],
 }
+
+
+def _concept_series(concept: SECConceptData) -> tuple[str, list[SECXBRLFactObservation]]:
+    """Select the same reported unit for alias ranking and the returned series."""
+    unit = "USD" if "USD" in concept.units else next(iter(concept.units), "USD")
+    return unit, concept.units.get(unit, [])
 
 
 class SECRepository(Protocol):
@@ -87,7 +91,7 @@ class SECRepository(Protocol):
     def get_xbrl_concept_timeseries(
         self,
         ticker: str,
-        concept: str = "Revenues",
+        concept: str = "REVENUES",
         limit: int = 20,
     ) -> SECXBRLConceptTimeseries: ...
 
@@ -282,7 +286,7 @@ class SECEDGARRepository(ProviderAdapter):
     def get_xbrl_concept_timeseries(
         self,
         ticker: str,
-        concept: str = "Revenues",
+        concept: str = "REVENUES",
         limit: int = 20,
     ) -> SECXBRLConceptTimeseries:
         """Fetch structured historical timeseries for a specific US-GAAP XBRL accounting concept."""
@@ -291,37 +295,31 @@ class SECEDGARRepository(ProviderAdapter):
             raise ValueError("limit must be greater than zero")
         cik, _ = resolve_cik(ticker, session=session)
 
-        # Check if concept is an alias (e.g. 'REVENUES' or 'NET_INCOME')
-        alias_key = concept.strip().upper().replace(" ", "_")
-        candidates = GAAP_CONCEPT_ALIASES.get(alias_key, [concept.strip()])
-
+        concept = concept.strip()
         facts = fetch_sec_company_facts(cik, session=session)
         us_gaap = decode_sec_gaap_facts(facts)
 
-        selected_concept = None
-        concept_data: dict[str, Any] = {}
-        for c in candidates:
-            if c in us_gaap:
-                selected_concept = c
-                concept_data = us_gaap[c]
-                break
+        # Match documented aliases by spelling so taxonomy tags retain their identity.
+        candidates = GAAP_CONCEPT_ALIASES.get(concept, [concept])
 
-        if selected_concept is None:
+        available = {tag: decode_sec_concept(us_gaap[tag]) for tag in candidates if tag in us_gaap}
+        if available:
+            # A taxonomy can retain obsolete tags indefinitely. Prefer the newest
+            # reported period, with the declared alias order breaking ties.
+            selected_concept = max(
+                available, key=lambda tag: max((fact.end for fact in _concept_series(available[tag])[1]), default="")
+            )
+            decoded = available[selected_concept]
+        else:
             # The direct endpoint distinguishes missing concepts from outages;
             # preserve that distinction rather than returning plausible emptiness.
-            concept_data = fetch_sec_concept(cik, concept=concept, session=session)
             selected_concept = concept
+            decoded = decode_sec_concept(fetch_sec_concept(cik, concept=concept, session=session))
 
-        decoded = decode_sec_concept(concept_data)
-        label = decoded.label or selected_concept
-        description = decoded.description
-        units_map = decoded.units
-        unit_key = "USD" if "USD" in units_map else next(iter(units_map), "USD")
-        observations = list(units_map.get(unit_key, []))
-
-        # Sort observations by period end descending and slice limit
-        observations.sort(key=lambda x: (x.end, x.filed or "", x.start or "", x.accn or ""), reverse=True)
-        trimmed_obs = observations[:limit]
+        unit_key, observations = _concept_series(decoded)
+        trimmed_obs = sorted(
+            observations, key=lambda x: (x.end, x.filed or "", x.start or "", x.accn or ""), reverse=True
+        )[:limit]
 
         latest_val = trimmed_obs[0].val if trimmed_obs else None
         latest_period = trimmed_obs[0].end if trimmed_obs else None
@@ -330,8 +328,8 @@ class SECEDGARRepository(ProviderAdapter):
             ticker=ticker.upper(),
             cik=cik,
             concept=selected_concept,
-            label=label,
-            description=description,
+            label=decoded.label or selected_concept,
+            description=decoded.description,
             unit=unit_key,
             latest_value=latest_val,
             latest_period=latest_period,
