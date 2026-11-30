@@ -29,13 +29,32 @@ class TestYFinanceFinancialsRepository:
     @patch("yfinance.Ticker")
     def test_get_income_statement(self, mock_ticker):
         """Test income statement retrieval."""
-        df = pd.DataFrame([[100000], [20000]], index=["TotalRevenue", "NetIncome"], columns=["2023-12-31"])
+        df = pd.DataFrame(
+            {
+                "2023-12-31": {
+                    "TotalRevenue": 100000,
+                    "OperatingIncome": 40000,
+                    "PretaxIncome": 30000,
+                    "TaxProvision": 10000,
+                    "NetIncome": 20000,
+                    "NetIncomeCommonStockholders": 19000,
+                    "InterestExpense": float("nan"),
+                }
+            }
+        )
         mock_ticker.return_value.get_income_stmt.return_value = df
 
         result = self.repo.get_income_statement(self.ticker)
 
-        assert isinstance(result, list)
-        assert len(result) > 0
+        (statement,) = result
+        assert statement.total_revenue == 100000
+        assert statement.operating_income_or_loss == 40000
+        assert statement.income_before_tax == 30000
+        assert statement.income_tax_expense == 10000
+        assert statement.net_income == 20000
+        assert statement.net_income_applicable_to_common_shares == 19000
+        assert statement.interest_expense is None
+        assert statement.model_dump(by_alias=True)["OperatingIncomeOrLoss"] == 40000
 
     @patch("yfinance.Ticker")
     def test_get_ttm_income_statement(self, mock_ticker):
