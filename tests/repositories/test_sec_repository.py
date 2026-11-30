@@ -138,6 +138,63 @@ def test_get_xbrl_concept_timeseries():
             assert len(series.observations) == 2
 
 
+def test_xbrl_exact_revenues_tag_is_distinct_from_alias():
+    preferred_tag = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    gaap = SAMPLE_FACTS["facts"]["us-gaap"]
+    facts = {"facts": {"us-gaap": {**gaap, preferred_tag: gaap["Revenues"]}}}
+    with (
+        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+    ):
+        repo = SECEDGARRepository()
+        assert repo.get_xbrl_concept_timeseries("AAPL", concept="Revenues").concept == "Revenues"
+        assert repo.get_xbrl_concept_timeseries("AAPL", concept="REVENUES").concept == preferred_tag
+
+
+def test_xbrl_alias_prefers_latest_period_over_recent_refiling():
+    preferred_tag = "RevenueFromContractWithCustomerExcludingAssessedTax"
+    facts = {
+        "facts": {
+            "us-gaap": {
+                preferred_tag: {"units": {"USD": [{"end": "2022-01-30", "filed": "2026-10-01", "val": 10}]}},
+                "Revenues": {"units": {"USD": [{"end": "2026-07-26", "filed": "2026-08-01", "val": 20}]}},
+            }
+        }
+    }
+    with (
+        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0001045810", "NVIDIA Corp")),
+        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+    ):
+        repo = SECEDGARRepository()
+        resolved = repo.get_xbrl_concept_timeseries("NVDA", concept="REVENUES", limit=1)
+        assert (resolved.concept, resolved.latest_period, resolved.latest_value) == ("Revenues", "2026-07-26", 20)
+        exact = repo.get_xbrl_concept_timeseries("NVDA", concept=preferred_tag, limit=1)
+        assert (exact.concept, exact.latest_period, exact.latest_value) == (preferred_tag, "2022-01-30", 10)
+
+
+def test_xbrl_aliases_exclude_newer_component_tags():
+    gaap = {
+        tag: {"units": {"USD": [{"end": period, "val": value}]}}
+        for tag, period, value in (
+            ("StockholdersEquity", "2025-01-01", 100),
+            ("CommonStockValue", "2026-01-01", 1),
+            ("Revenues", "2025-01-01", 300),
+            ("InterestAndDividendIncomeOperating", "2026-01-01", 2),
+        )
+    }
+    with (
+        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value={"facts": {"us-gaap": gaap}}),
+    ):
+        repo = SECEDGARRepository()
+        for alias, expected, component in (
+            ("STOCKHOLDERS_EQUITY", "StockholdersEquity", "CommonStockValue"),
+            ("REVENUES", "Revenues", "InterestAndDividendIncomeOperating"),
+        ):
+            assert repo.get_xbrl_concept_timeseries("AAPL", alias).concept == expected
+            assert repo.get_xbrl_concept_timeseries("AAPL", component).concept == component
+
+
 def test_search_cik():
     repo = SECEDGARRepository()
     with patch(

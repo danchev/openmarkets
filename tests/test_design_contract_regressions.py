@@ -123,6 +123,8 @@ def test_public_constraints_reach_mcp_schema():
     assert "enum" in tools["get_sector_overview"]["$defs"]["SectorEnum"]
     count = tools["search_screener_matches"]["properties"]["count"]
     assert (count["minimum"], count["maximum"]) == (1, 250)
+    concept = tools["get_sec_xbrl_concept_timeseries"]["properties"]["concept"]["description"]
+    assert "uppercase" in concept and "case-sensitive" in concept
 
 
 def test_yield_curve_does_not_compare_different_dates(monkeypatch):
