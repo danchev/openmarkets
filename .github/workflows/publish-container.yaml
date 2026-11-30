@@ -8,7 +8,7 @@ on:
       tag:
         description: Published release tag to build
         required: true
-        default: v0.1.0b6
+        default: v0.1.0b7
         type: string
 
 permissions:
