@@ -1,6 +1,7 @@
 from datetime import date, datetime
+from math import isnan
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 from openmarkets.schemas.common import optional_datetime
 
@@ -298,36 +299,74 @@ class IncomeStatementEntry(BaseModel):
     cost_of_revenue: float | None = Field(None, description="Cost of revenue", alias="CostOfRevenue")
     gross_profit: float | None = Field(None, description="Gross profit", alias="GrossProfit")
     research_development: float | None = Field(
-        None, description="Research and development expenses", alias="ResearchDevelopment"
+        None,
+        description="Research and development expenses",
+        alias="ResearchDevelopment",
+        validation_alias=AliasChoices("ResearchDevelopment", "ResearchAndDevelopment"),
     )
     selling_general_administrative: float | None = Field(
-        None, description="Selling, general and administrative expenses", alias="SellingGeneralAdministrative"
+        None,
+        description="Selling, general and administrative expenses",
+        alias="SellingGeneralAdministrative",
+        validation_alias=AliasChoices("SellingGeneralAdministrative", "SellingGeneralAndAdministration"),
     )
     non_recurring: float | None = Field(None, description="Non-recurring items", alias="NonRecurring")
     other_operating_expenses: float | None = Field(
         None, description="Other operating expenses", alias="OtherOperatingExpenses"
     )
     total_operating_expenses: float | None = Field(
-        None, description="Total operating expenses", alias="TotalOperatingExpenses"
+        None,
+        description="Total operating expenses",
+        alias="TotalOperatingExpenses",
+        validation_alias=AliasChoices("TotalOperatingExpenses", "OperatingExpense"),
     )
     operating_income_or_loss: float | None = Field(
-        None, description="Operating income or loss", alias="OperatingIncomeOrLoss"
+        None,
+        description="Operating income or loss",
+        alias="OperatingIncomeOrLoss",
+        validation_alias=AliasChoices("OperatingIncomeOrLoss", "OperatingIncome"),
     )
     total_other_income_expense_net: float | None = Field(
         None, description="Total other income/expense net", alias="TotalOtherIncomeExpenseNet"
     )
     earnings_before_interest_and_taxes: float | None = Field(
-        None, description="Earnings before interest and taxes (EBIT)", alias="EarningsBeforeInterestAndTaxes"
+        None,
+        description="Earnings before interest and taxes (EBIT)",
+        alias="EarningsBeforeInterestAndTaxes",
+        validation_alias=AliasChoices("EarningsBeforeInterestAndTaxes", "EBIT"),
     )
     interest_expense: float | None = Field(None, description="Interest expense", alias="InterestExpense")
-    income_before_tax: float | None = Field(None, description="Income before tax", alias="IncomeBeforeTax")
-    income_tax_expense: float | None = Field(None, description="Income tax expense", alias="IncomeTaxExpense")
+    income_before_tax: float | None = Field(
+        None,
+        description="Income before tax",
+        alias="IncomeBeforeTax",
+        validation_alias=AliasChoices("IncomeBeforeTax", "PretaxIncome"),
+    )
+    income_tax_expense: float | None = Field(
+        None,
+        description="Income tax expense",
+        alias="IncomeTaxExpense",
+        validation_alias=AliasChoices("IncomeTaxExpense", "TaxProvision"),
+    )
+    net_income: float | None = Field(None, description="Net income", alias="NetIncome")
     net_income_from_continuing_ops: float | None = Field(
-        None, description="Net income from continuing operations", alias="NetIncomeFromContinuingOps"
+        None,
+        description="Net income from continuing operations",
+        alias="NetIncomeFromContinuingOps",
+        validation_alias=AliasChoices("NetIncomeFromContinuingOps", "NetIncomeContinuousOperations"),
     )
     net_income_applicable_to_common_shares: float | None = Field(
-        None, description="Net income applicable to common shares", alias="NetIncomeApplicableToCommonShares"
+        None,
+        description="Net income applicable to common shares",
+        alias="NetIncomeApplicableToCommonShares",
+        validation_alias=AliasChoices("NetIncomeApplicableToCommonShares", "NetIncomeCommonStockholders"),
     )
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def normalize_missing_value(cls, value):
+        """Represent missing Yahoo statement cells as null."""
+        return None if isinstance(value, float) and isnan(value) else value
 
 
 class BalanceSheetEntry(BaseModel):
