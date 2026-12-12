@@ -84,19 +84,69 @@ jobs:
         env:
           SKIP: no-commit-to-branch
 
+  test-matrix:
+    name: Select test matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select compatibility coverage
+        id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          # Use full coverage for releases, manual runs, and unverifiable diffs.
+          full_matrix=true
+          if [[ "$EVENT" == pull_request || "$EVENT" == push ]] &&
+            git diff --quiet "$BASE" "$HEAD" -- \
+              ':(glob)**/pyproject.toml' ':(glob)**/uv.lock' \
+              ':(glob)**/uv.toml' ':(glob)**/.python-version'; then
+            full_matrix=false
+          fi
+
+          python3 - "$full_matrix" <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import itertools
+          import json
+          import sys
+
+          versions = ("3.11", "3.12", "3.13", "3.14")
+          platforms = ("ubuntu-latest", "windows-latest")
+          resolutions = {"lowest-direct": "--resolution lowest-direct", "highest": "--frozen"}
+          routine = {
+              *(("ubuntu-latest", version, "highest") for version in versions),
+              ("ubuntu-latest", "3.11", "lowest-direct"),
+              ("windows-latest", "3.13", "highest"),
+              ("windows-latest", "3.14", "lowest-direct"),
+          }
+          full_matrix = sys.argv[1] == "true"
+          combinations = [
+              {
+                  "os": platform,
+                  "python-version": version,
+                  "dep-resolution": {"name": resolution, "install-flags": resolutions[resolution]},
+              }
+              for platform, version, resolution in itertools.product(platforms, versions, resolutions)
+              if full_matrix or (platform, version, resolution) in routine
+          ]
+          print("matrix=" + json.dumps({"include": combinations}))
+          PYTHON
+
   test:
+    needs: test-matrix
     name: test (${{ matrix.python-version }}, ${{ matrix.dep-resolution.name }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
-      matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
-        dep-resolution:
-          - name: lowest-direct
-            install-flags: "--resolution lowest-direct"
-          - name: highest
-            install-flags: "--frozen"
-        os: [ubuntu-latest, windows-latest]
+      matrix: ${{ fromJSON(needs.test-matrix.outputs.matrix) }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
