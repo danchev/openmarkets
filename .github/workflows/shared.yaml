@@ -55,7 +55,17 @@ jobs:
           version: 0.13.10
 
       - name: Audit locked dependencies
-        run: uv audit --locked
+        shell: bash
+        run: |
+          # MkDocs social cards pull in Pillow without using ImageMath.
+          # Keep every non-docs dependency under the full audit.
+          today=$(date -u +%F)
+          if [[ $today < 2027-01-07 ]]; then
+            uv audit --locked --no-group docs
+            uv audit --locked --ignore-until-fixed GHSA-rr9w-vmjp-9cg9
+          else
+            uv audit --locked
+          fi
 
       # uv's malware check is preview functionality. Keep it isolated here so
       # a future uv change cannot alter the normal test-matrix installation.
