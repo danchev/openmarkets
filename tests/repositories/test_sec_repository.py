@@ -2,6 +2,9 @@
 
 from unittest.mock import patch
 
+import pytest
+
+from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.repositories.sec import SECEDGARRepository
 from openmarkets.schemas.sec import (
     SECCIKLookupResult,
@@ -95,6 +98,17 @@ def test_get_recent_filings():
             assert filings[0].document_url.startswith("https://www.sec.gov/Archives/edgar/data/320193/")
 
 
+def test_get_recent_filings_rejects_mismatched_required_arrays():
+    recent = SAMPLE_SUBMISSIONS["filings"]["recent"]
+    submissions = {"filings": {"recent": {**recent, "accessionNumber": recent["accessionNumber"][:-1]}}}
+    with (
+        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.repositories.sec.fetch_sec_submissions", return_value=submissions),
+        pytest.raises(ProviderContractError, match="SEC recent filings arrays have inconsistent lengths"),
+    ):
+        SECEDGARRepository().get_recent_filings("AAPL", limit=1)
+
+
 def test_get_filtered_filings():
     repo = SECEDGARRepository()
     with patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")):
@@ -149,6 +163,42 @@ def test_xbrl_exact_revenues_tag_is_distinct_from_alias():
         repo = SECEDGARRepository()
         assert repo.get_xbrl_concept_timeseries("AAPL", concept="Revenues").concept == "Revenues"
         assert repo.get_xbrl_concept_timeseries("AAPL", concept="REVENUES").concept == preferred_tag
+        assert repo.get_xbrl_concept_timeseries("AAPL", concept="revenues").concept == preferred_tag
+
+
+def test_xbrl_legacy_space_separated_alias():
+    facts = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": [{"end": "2026-01-01", "val": 5}]}}}}}
+    with (
+        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+    ):
+        repo = SECEDGARRepository()
+        assert repo.get_xbrl_concept_timeseries("AAPL", "net income").concept == "NetIncomeLoss"
+        assert repo.get_xbrl_concept_timeseries("AAPL", "net_income").concept == "NetIncomeLoss"
+
+
+@pytest.mark.parametrize("bad_period", ["2022-01-01", "2027-01-01", "unknown"])
+def test_xbrl_alias_only_decodes_values_for_the_selected_tag(bad_period):
+    facts = {
+        "facts": {
+            "us-gaap": {
+                "Revenues": {"units": {"USD": [{"end": "2026-01-01", "val": 100}]}},
+                "SalesRevenueNet": {"units": {"USD": [{"end": bad_period, "val": "malformed"}]}},
+            }
+        }
+    }
+    with (
+        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+    ):
+        repo = SECEDGARRepository()
+        if bad_period == "2022-01-01":
+            assert repo.get_xbrl_concept_timeseries("AAPL", "REVENUES").latest_value == 100
+        else:
+            with pytest.raises(ProviderContractError):
+                repo.get_xbrl_concept_timeseries("AAPL", "REVENUES")
+        with pytest.raises(ProviderContractError):
+            repo.get_xbrl_concept_timeseries("AAPL", "SalesRevenueNet")
 
 
 def test_xbrl_alias_prefers_latest_period_over_recent_refiling():

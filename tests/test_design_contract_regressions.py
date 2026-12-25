@@ -128,7 +128,7 @@ def test_public_constraints_reach_mcp_schema():
         quote = contracts[name]["outputSchema"]["$defs"][model]["properties"]["quote_status"]
         assert quote["readOnly"] and "crossed" in quote["enum"]
     concept = tools["get_sec_xbrl_concept_timeseries"]["properties"]["concept"]["description"]
-    assert "uppercase" in concept and "case-sensitive" in concept
+    assert "changes in case" in concept and "case-sensitive US-GAAP tag" in concept
     trend = contracts["backtest_trend_following_strategy"]["description"]
     assert "first eligible observation" in trend and "next close" in trend
 

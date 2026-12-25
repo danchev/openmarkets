@@ -206,9 +206,10 @@ class SECService(ServiceAdapter):
         concept: Annotated[
             str,
             Field(
-                description="Use an uppercase alias ('REVENUES', 'NET_INCOME', 'GROSS_PROFIT', 'OPERATING_INCOME', "
+                description="Aliases accept changes in case and spaces in place of underscores. Canonical aliases: "
+                "'REVENUES', 'NET_INCOME', 'GROSS_PROFIT', 'OPERATING_INCOME', "
                 "'ASSETS', 'LIABILITIES', 'STOCKHOLDERS_EQUITY', 'CASH', 'EPS') or an exact case-sensitive US-GAAP tag "
-                "(e.g. 'Revenues', 'Assets'). Alias spelling is case-sensitive."
+                "(e.g. 'Revenues', 'Assets'), which takes precedence over an alternate alias spelling."
             ),
         ] = "REVENUES",
         limit: PositiveLimit = 20,
@@ -221,7 +222,7 @@ class SECService(ServiceAdapter):
 
         Args:
             ticker: Stock ticker symbol.
-            concept: Case-sensitive US-GAAP tag or one of the listed uppercase aliases.
+            concept: Exact US-GAAP tag or one of the listed aliases.
             limit: Maximum historical observation periods to return.
 
         Returns:

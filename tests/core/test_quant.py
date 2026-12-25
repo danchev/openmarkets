@@ -131,6 +131,7 @@ def test_compute_rolling_beta():
 def test_run_moving_average_crossover():
     df = _make_sample_prices()
     res = run_moving_average_crossover(df["AAPL"], fast_window=10, slow_window=30, initial_capital=10000.0)
+    assert res["strategy_name"] == "SMA Trend (10/30)"
     assert "total_return_percent" in res
     assert "cagr_percent" in res
     assert "win_rate_percent" in res

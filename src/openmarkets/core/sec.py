@@ -7,6 +7,7 @@ and automatic CIK resolution across 10,000+ public registrants.
 
 import threading
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from curl_cffi.requests import Session
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from openmarkets.core.exceptions import DataUnavailableError, InvalidSymbolError
 from openmarkets.core.http import get_session, retry_with_backoff
 from openmarkets.core.provider import decode_model, provider_operation, require_mapping
+from openmarkets.schemas.common import ISOCalendarDate
 from openmarkets.schemas.sec import SECXBRLFactObservation
 
 
@@ -38,6 +40,25 @@ class SECConceptData(BaseModel):
     label: str | None = None
     description: str | None = None
     units: dict[str, list[SECXBRLFactObservation]]
+
+
+class _SECConceptPeriod(BaseModel):
+    end: ISOCalendarDate
+
+
+class _SECConceptPeriods(BaseModel):
+    units: dict[str, list[_SECConceptPeriod]]
+
+
+def sec_concept_unit(units: Mapping[str, object]) -> str:
+    """Prefer USD and otherwise preserve the provider's first reported unit."""
+    return "USD" if "USD" in units else next(iter(units), "USD")
+
+
+def latest_sec_concept_period(payload: Any) -> str:
+    """Validate the dates needed to rank a tag without decoding its values."""
+    periods = decode_model(_SECConceptPeriods, payload, "SEC concept periods").units
+    return max((fact.end for fact in periods.get(sec_concept_unit(periods), [])), default="")
 
 
 def decode_sec_gaap_facts(payload: Any) -> dict[str, Any]:

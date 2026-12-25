@@ -5,15 +5,16 @@ from typing import Protocol
 from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.core.provider import ProviderAdapter, decode_model, provider_operation
 from openmarkets.core.sec import (
-    SECConceptData,
     build_sec_doc_url,
     decode_sec_concept,
     decode_sec_gaap_facts,
     fetch_sec_company_facts,
     fetch_sec_concept,
     fetch_sec_submissions,
+    latest_sec_concept_period,
     resolve_cik,
     search_sec_entities,
+    sec_concept_unit,
 )
 from openmarkets.schemas.sec import (
     SECAddress,
@@ -22,7 +23,6 @@ from openmarkets.schemas.sec import (
     SECFilingItem,
     SECXBRLCompanyFactsSummary,
     SECXBRLConceptTimeseries,
-    SECXBRLFactObservation,
 )
 
 # Common GAAP concept aliases to support intuitive financial analysis queries
@@ -58,12 +58,6 @@ GAAP_CONCEPT_ALIASES: dict[str, list[str]] = {
         "EarningsPerShareBasic",
     ],
 }
-
-
-def _concept_series(concept: SECConceptData) -> tuple[str, list[SECXBRLFactObservation]]:
-    """Select the same reported unit for alias ranking and the returned series."""
-    unit = "USD" if "USD" in concept.units else next(iter(concept.units), "USD")
-    return unit, concept.units.get(unit, [])
 
 
 class SECRepository(Protocol):
@@ -299,24 +293,30 @@ class SECEDGARRepository(ProviderAdapter):
         facts = fetch_sec_company_facts(cik, session=session)
         us_gaap = decode_sec_gaap_facts(facts)
 
-        # Match documented aliases by spelling so taxonomy tags retain their identity.
-        candidates = GAAP_CONCEPT_ALIASES.get(concept, [concept])
+        alias = "_".join(concept.upper().split())
+        candidates = GAAP_CONCEPT_ALIASES.get(alias, [concept])
+        # An explicit taxonomy tag takes precedence over an informal alias spelling.
+        if concept != alias and (concept in us_gaap or concept in candidates):
+            candidates = [concept]
 
-        available = {tag: decode_sec_concept(us_gaap[tag]) for tag in candidates if tag in us_gaap}
+        available = [tag for tag in candidates if tag in us_gaap]
         if available:
             # A taxonomy can retain obsolete tags indefinitely. Prefer the newest
             # reported period, with the declared alias order breaking ties.
-            selected_concept = max(
-                available, key=lambda tag: max((fact.end for fact in _concept_series(available[tag])[1]), default="")
+            selected_concept = (
+                max(available, key=lambda tag: latest_sec_concept_period(us_gaap[tag]))
+                if len(available) > 1
+                else available[0]
             )
-            decoded = available[selected_concept]
+            decoded = decode_sec_concept(us_gaap[selected_concept])
         else:
             # The direct endpoint distinguishes missing concepts from outages;
             # preserve that distinction rather than returning plausible emptiness.
             selected_concept = concept
             decoded = decode_sec_concept(fetch_sec_concept(cik, concept=concept, session=session))
 
-        unit_key, observations = _concept_series(decoded)
+        unit_key = sec_concept_unit(decoded.units)
+        observations = decoded.units.get(unit_key, [])
         trimmed_obs = sorted(
             observations, key=lambda x: (x.end, x.filed or "", x.start or "", x.accn or ""), reverse=True
         )[:limit]

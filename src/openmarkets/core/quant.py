@@ -693,7 +693,7 @@ def run_moving_average_crossover(
         warmup_observations=slow_window,
         initial_capital=initial_capital,
         slippage_bps=slippage_bps,
-        strategy_name=f"SMA Crossover ({fast_window}/{slow_window})",
+        strategy_name=f"SMA Trend ({fast_window}/{slow_window})",
     )
 
 
