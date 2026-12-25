@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 from curl_cffi.requests import Session
 
-from openmarkets.services.stock import StockService
+from openmarkets.providers.yahoo.services.stock import StockService
 from openmarkets.services.utils import ToolRegistrationMixin, tool
 
 
@@ -91,7 +91,7 @@ class McpToolRegistrySpy:
         self.titles = {}
         self.descriptions = {}
 
-    def tool(self, *, title=None, description=None, annotations=None):
+    def tool(self, name=None, *, title=None, description=None, annotations=None):
         def decorator(func):
             self.registered.append(func.__name__)
             self.annotations[func.__name__] = annotations

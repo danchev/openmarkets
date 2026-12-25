@@ -2,8 +2,9 @@
 
 import pytest
 
+from openmarkets.providers.greenmarkets.service import FertilizerService
+from openmarkets.providers.wsj.services.commodities import CommoditiesService
 from openmarkets.schemas.commodities import CommodityHistory, CommodityQuote
-from openmarkets.services.commodities import CommoditiesService
 from tests.live.conftest import tolerate_network_errors
 
 
@@ -71,7 +72,7 @@ def test_get_fertilizer_index_live():
     from openmarkets.schemas.commodities import FertilizerIndexSeries
 
     with tolerate_network_errors("Green Markets Fertilizer Index"):
-        svc = CommoditiesService()
+        svc = FertilizerService()
         series = svc.get_fertilizer_price_index()
 
         assert isinstance(series, FertilizerIndexSeries)

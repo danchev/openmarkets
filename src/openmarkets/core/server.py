@@ -71,13 +71,15 @@ def main() -> None:
     Returns:
         None
     """
-    settings = get_settings(tuple(sys.argv[1:]))
-    logging.basicConfig(
-        level=logging.DEBUG if settings.debug else logging.INFO,
-        stream=sys.stderr,
-        format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    )
+    log_format = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
+    # Reading settings imports plugin manifests. Logging is configured first, so that
+    # what they log is formatted and cannot configure the root logger in our place.
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, format=log_format)
     try:
+        # Validating the selection already refuses a named provider whose dependencies are missing.
+        settings = get_settings(tuple(sys.argv[1:]))
+        if settings.debug:
+            logging.getLogger().setLevel(logging.DEBUG)
         mcp = create_mcp(settings)
     except MissingProviderDependencyError as exc:
         logger.error("%s", exc)

@@ -6,10 +6,10 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.runtime import ProviderRuntime
-from openmarkets.repositories.crypto import YFinanceCryptoRepository
-from openmarkets.repositories.history import YahooHistoryRepository
-from openmarkets.repositories.portfolio import QuantPortfolioRepository
-from openmarkets.repositories.stock import YFinanceStockRepository
+from openmarkets.providers.yahoo.repositories.crypto import YFinanceCryptoRepository
+from openmarkets.providers.yahoo.repositories.history import YahooHistoryRepository
+from openmarkets.providers.yahoo.repositories.portfolio import QuantPortfolioRepository
+from openmarkets.providers.yahoo.repositories.stock import YFinanceStockRepository
 
 
 @pytest.mark.parametrize("date_label,interval", [("Date", "1d"), ("Datetime", "1m")])

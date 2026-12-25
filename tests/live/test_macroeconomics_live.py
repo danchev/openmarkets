@@ -1,5 +1,6 @@
 """Real Federal Reserve Economic Data (FRED) API tests for MacroeconomicsService."""
 
+from openmarkets.providers.fred.service import MacroeconomicsService
 from openmarkets.schemas.macroeconomics import (
     EmploymentSummary,
     FinancialStressSummary,
@@ -11,7 +12,6 @@ from openmarkets.schemas.macroeconomics import (
     MacroeconomicSeries,
     PCESummary,
 )
-from openmarkets.services.macroeconomics import MacroeconomicsService
 from tests.live.conftest import tolerate_network_errors
 
 

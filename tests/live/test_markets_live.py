@@ -5,8 +5,9 @@ This service had zero coverage at the service layer before this file.
 
 import pytest
 
+from openmarkets.providers.yahoo.services.markets import MarketsService
 from openmarkets.schemas.markets import MarketStatus, MarketSummary
-from openmarkets.services.markets import MarketsService
+from openmarkets.services.indices import MarketIndexService
 from tests.live.conftest import STABLE_MARKET
 
 
@@ -27,7 +28,7 @@ def test_get_global_indices_live():
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors("WSJ Global Indices"):
-        svc = MarketsService()
+        svc = MarketIndexService()
         snapshot = svc.get_global_indices()
 
         assert isinstance(snapshot, GlobalMarketSnapshot)
@@ -43,7 +44,7 @@ def test_get_volatility_vix_live(source):
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors(f"{source} VIX"):
-        svc = MarketsService()
+        svc = MarketIndexService()
         vix = svc.get_volatility_vix(source=source)
 
         assert isinstance(vix, GlobalIndexQuote)

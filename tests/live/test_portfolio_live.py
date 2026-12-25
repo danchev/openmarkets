@@ -2,6 +2,7 @@
 
 import pytest
 
+from openmarkets.providers.yahoo.services.portfolio import PortfolioService
 from openmarkets.schemas.portfolio import (
     BacktestResult,
     CorrelationMatrixResult,
@@ -11,7 +12,6 @@ from openmarkets.schemas.portfolio import (
     PortfolioRiskMetrics,
     RollingBetaSeries,
 )
-from openmarkets.services.portfolio import PortfolioService
 
 portfolio_service = PortfolioService()
 

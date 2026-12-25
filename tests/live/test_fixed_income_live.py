@@ -2,8 +2,8 @@
 
 import pytest
 
+from openmarkets.providers.wsj.services.fixed_income import FixedIncomeService
 from openmarkets.schemas.fixed_income import FixedIncomeHistory, TreasuryYieldCurve
-from openmarkets.services.fixed_income import FixedIncomeService
 from tests.live.conftest import tolerate_network_errors
 
 

@@ -1,0 +1,18 @@
+[project]
+name = "openmarkets-plugin-example"
+version = "0.1.0"
+description = "Example third-party provider plugin for OpenMarkets. Serves synthetic data; not for research use."
+requires-python = ">=3.11.5"
+license = "AGPL-3.0-or-later"
+# The plugin API first ships in the release after 0.1.0b7. Depend on the first
+# release that has what you import, so an older host is never selected.
+dependencies = ["openmarkets>0.1.0b7"]
+
+# OpenMarkets discovers providers through this entry-point group. The value
+# names an import-light ProviderPlugin manifest.
+[project.entry-points."openmarkets.providers"]
+example = "openmarkets_plugin_example:plugin"
+
+[build-system]
+requires = ["uv_build>=0.9.9,<0.14.0"]
+build-backend = "uv_build"

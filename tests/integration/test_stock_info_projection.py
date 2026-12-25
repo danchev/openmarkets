@@ -6,8 +6,8 @@ import pytest
 from mcp import Client
 from mcp.server import MCPServer
 
+from openmarkets.providers.yahoo.services.stock import StockService
 from openmarkets.schemas.stock import StockInfo
-from openmarkets.services.stock import StockService
 
 
 @pytest.mark.asyncio

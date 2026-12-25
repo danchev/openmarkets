@@ -6,6 +6,7 @@ e2e/live pass covered every other service but missed options entirely.
 
 from datetime import date
 
+from openmarkets.providers.yahoo.services.options import OptionsService
 from openmarkets.schemas.options import (
     OptionContractChain,
     OptionExpirationDate,
@@ -13,7 +14,6 @@ from openmarkets.schemas.options import (
     OptionsSkew,
     OptionsVolumeAnalysis,
 )
-from openmarkets.services.options import OptionsService
 from tests.live.conftest import STABLE_TICKER, tolerate_network_errors
 
 

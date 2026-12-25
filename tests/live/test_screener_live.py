@@ -2,8 +2,8 @@
 
 import pytest
 
+from openmarkets.providers.yahoo.services.screener import ScreenerService
 from openmarkets.schemas.screener import ScreenerResult
-from openmarkets.services.screener import ScreenerService
 from tests.live.conftest import tolerate_network_errors
 
 

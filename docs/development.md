@@ -34,7 +34,9 @@ uv run --no-project python scripts/check_install.py dist/*.whl
 ```
 
 The wheel check covers the default installation, provider/profile selections,
-and combined selections. Use provider-shaped fixtures and independent numerical
+combined selections, the console command, and the deprecated import paths. It
+compares the installed registry with the `@tool` declarations in the wheel and
+with `tests/fixtures/tool_providers.json`. Use provider-shaped fixtures and independent numerical
 expectations to verify values, dates, errors, resource ownership, and public schemas.
 Workflow tool sets have an independent contract in `tests/fixtures/tool_profiles.json`;
 `tests/core/test_profiles.py` checks exact selections and UTF-8 catalog-size budgets.
@@ -43,19 +45,46 @@ context usage or result sizes.
 
 ## Code organization
 
-- `core/profiles.py` owns immutable module/provider metadata and workflow tool
-  allowlists. Selection applies the profile, explicit module override, then provider
-  filtering. Provider capabilities are separate from module/workflow metadata;
-  shared tools may support more than one enabled source. `full` is the default; `overview` opts into a curated 12-tool catalog.
+- `core/registry.py` composes provider plugins: the built-in manifests under
+  `providers/<name>/__init__.py`, third-party manifests from the
+  `openmarkets.providers` entry-point group, and the routed services owned by the
+  core package. Manifests name services and sources by string, so building the
+  registry imports no provider. `plugin.py` is the public surface for plugin
+  authors; see [provider plugins](plugins.md).
+- `core/profiles.py` owns curated workflow tool allowlists and derives modules,
+  providers, and tool ownership from the registry. Selection applies the profile,
+  explicit module override, then provider filtering. `full` is the default;
+  `overview` opts into a curated 12-tool catalog.
+- `core/registry.py` validates the whole composition from the manifests: every
+  tool has exactly one declared owner, and a provider's services are published
+  only when that provider is selected. Built-in defects are errors; a defective
+  third-party plugin is rejected and recorded in `registry.rejected`.
+- `core/catalog.py` resolves the tool surface of one server, once, into an
+  immutable `ServerCatalog`. Settings validation, registration, request routing,
+  and the provider reference read it; nothing else decides which providers are
+  enabled or which sources serve a tool. Keep three terms apart: *registered*
+  providers are in the registry, *enabled* providers may be used by this server,
+  and *required* providers are the enabled ones its published tools need.
+- `core/ports.py` defines the contracts several providers can implement.
+  `services/history.py`, `services/technical_analysis.py`, and `services/indices.py`
+  publish the routed tools once. `core/sources.py` is the only place that opens
+  a source and the only place that accepts a routed result: add new result
+  checks there, so the server and direct Python callers cannot diverge.
+- `_compat.py` keeps the pre-plugin import paths working as deprecated aliases.
+  The stub modules under `core/`, `repositories/`, and `services/` contain no
+  code; put new code under `providers/<name>/`.
 - `core/mcpserver.py` constructs servers, validates selected names before publication,
   and passes their runtime to services.
   `core/mcp_compat.py` owns SDK-specific generated argument-model adaptation;
   schemas and dispatch share strict fields and enabled-source constraints.
   Unsupported manager/model structures fail startup rather than weakening validation.
-- `services/` exposes explicit MCP tools and research aggregation. Repositories
+- `providers/<name>/` holds one provider: its manifest, upstream client, repositories,
+  and services. A provider never imports another provider. Yahoo's process-wide
+  serialization gate lives in `providers/yahoo/operation.py`.
+- Services expose explicit MCP tools and research aggregation. Repositories
   are fixed at construction; create a new service to replace them. `ServiceAdapter`
   handles resources and caching; `ToolRegistrationMixin` publishes `@tool` methods.
-- `repositories/` owns provider I/O and decoding. Use `decode_model` and
+- Repositories own provider I/O and decoding. Use `decode_model` and
   `require_dataframe` at data boundaries; let programming errors propagate.
   SEC taxonomy and concept decoders validate nested containers and every supplied
   observation; malformed facts must not become successful empty histories.

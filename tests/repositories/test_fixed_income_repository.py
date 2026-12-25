@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from openmarkets.repositories.fixed_income import WSJFixedIncomeRepository
+from openmarkets.providers.wsj.repositories.fixed_income import WSJFixedIncomeRepository
 
 
 def test_get_yield_history():
@@ -12,7 +12,7 @@ def test_get_yield_history():
         "Series": [{"DataPoints": [[4.25], [4.30]]}],
     }
 
-    with patch("openmarkets.repositories.fixed_income.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.fixed_income.fetch_wsj_timeseries", return_value=mock_raw):
         history = repo.get_yield_history("10Y")
         assert history.maturity == "10Y"
         assert len(history.data_points) == 2
@@ -31,7 +31,7 @@ def test_get_treasury_yield_curve():
             "Series": [{"DataPoints": [[val]]}],
         }
 
-    with patch("openmarkets.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.wsj.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch):
         curve = repo.get_treasury_yield_curve()
         assert len(curve.yields) == 8
         # 10Y is 4.20, 2Y is 4.50 -> spread is (4.20 - 4.50) * 100 = -30.0 bps
@@ -54,7 +54,7 @@ def test_get_global_sovereign_yields():
             "Series": [{"DataPoints": [[val]]}],
         }
 
-    with patch("openmarkets.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.wsj.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch):
         global_yields = repo.get_global_sovereign_yields()
         assert len(global_yields.sovereigns) == 9
         de = next(s for s in global_yields.sovereigns if s.symbol == "DE10Y")

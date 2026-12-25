@@ -1,7 +1,8 @@
 # Installation and runtime selection
 
-Yahoo and all other providers are included in the default installation. Use
-runtime options to select the tools you publish; all provider dependencies are installed together.
+Yahoo and all other built-in providers are included in the default `openmarkets`
+installation. Use runtime options to select the tools you publish. To add
+third-party providers, see [provider plugins](plugins.md).
 
 ```bash
 # Default full catalog: 125 tools.
@@ -41,9 +42,12 @@ for the development dependencies too.
 | `fred` | 9 macroeconomic tools |
 | `greenmarkets` | 1 fertilizer index tool |
 
-The distribution includes curl-cffi, yfinance, pandas, NumPy, and parser security
-requirements alongside MCP and server dependencies. Use `--providers` to control
-the published tools explicitly.
+The `openmarkets` distribution includes curl-cffi, yfinance, pandas, NumPy, and
+parser security requirements alongside MCP and server dependencies. Use
+`--providers` to control the published tools explicitly. `--providers all`, the
+default, publishes every installed provider whose dependencies can be located;
+installed [third-party plugins](plugins.md) are included unless
+`OPENMARKETS_DISABLE_PLUGINS=1` is set in the environment or `.env`.
 
 ## Modules and profiles
 
@@ -119,8 +123,10 @@ WSJ is enabled. Their `source` argument chooses an enabled implementation; omitt
 it prefers Yahoo for history/indicators and WSJ for index snapshots. Single-source
 tools disappear when their provider is disabled. Source capabilities overlap, so
 the provider tool counts above are not additive. Source selection never performs
-automatic fallback after a failure. Selected providers with missing dependencies cause a
-startup error with an installation command. Unknown selections are rejected.
+automatic fallback after a failure. Providers named in `--providers` with missing
+dependencies cause a startup error with an installation command, whether or not
+the selected tools use them; `all` skips them and logs a warning naming what is
+missing. Unknown selections are rejected.
 Dependency preflight checks whether Python can locate the required modules; it
 does not execute all imports or test binary compatibility, credentials, network
 access, or upstream service health. Schema export and the health endpoint are
@@ -128,11 +134,51 @@ therefore not provider readiness checks.
 
 ## Packaging and migration
 
-A plain `pip install openmarkets` includes every provider's dependencies.
+A plain `pip install openmarkets` includes every built-in provider's dependencies.
 The distribution no longer publishes extras. Replace old extra-based package
 requirements with `openmarkets`, retaining version constraints and runtime flags.
 The plugin, Cursor install link, container, and MCP Registry launcher use this
 plain installation. The console script names are unchanged.
+
+`openmarkets` remains one distribution: upgrading in place keeps the server and
+its commands. Built-in providers are plugins inside it, and third-party
+providers install as separate distributions; see [provider plugins](plugins.md).
+
+### Python API changes
+
+Published tool names, arguments, modules, and profiles are unchanged. Python
+callers are affected as follows.
+
+| Change | What to do |
+| --- | --- |
+| Provider code moved under `openmarkets.providers.<name>` | The former modules (`openmarkets.repositories.stock`, `openmarkets.services.sec`, `openmarkets.core.wsj`, and the others) still import, as the same module objects, with a `DeprecationWarning` naming the new path. Service classes remain importable from `openmarkets.services` |
+| `get_history` and the `history_repository` property moved from `StockService` to `PriceHistoryService` | Use them on `PriceHistoryService`. `StockService` no longer accepts `history_repository=`; pass the repository to `PriceHistoryService(repository)` |
+| `get_global_indices` and `get_volatility_vix` moved from `MarketsService` to `MarketIndexService`; `MarketsService.wsj_repository` is gone | Call them on `MarketIndexService`; inject a WSJ source as shown below |
+| `openmarkets.repositories.markets.BENCHMARKS` moved | The old import still returns the same `(alias, Yahoo symbol, name, region)` rows, with a `DeprecationWarning`. Use `openmarkets.providers.yahoo.repositories.markets.YAHOO_BENCHMARKS`, or `openmarkets.plugin.BENCHMARKS` for `(alias, name, region)` without Yahoo symbols |
+| `get_fertilizer_price_index` moved from `CommoditiesService` to `FertilizerService`; `CommoditiesService.fertilizer_repository` is gone | Call it on `FertilizerService`, and use its `repository` property |
+| These four constructors take one optional dependency, then keyword-only `session` and `runtime` | `MarketsService(repository, wsj_repository)` now raises `TypeError` instead of silently treating the second argument as something else. Inject index sources with `MarketIndexService(sources={"wsj": repository})` |
+| `source` and `adjustment` result fields are open strings, not fixed enumerations | Plugins can add sources. `adjustment` must still begin with the source name |
+| The static catalogs in `openmarkets.core.profiles` (`MODULES`, `TOOL_CAPABILITIES`, `PROVIDER_NAMES`, `PROFILES`, `PROFILE_NAMES`, `PROFILE_SERVICE_NAMES`), their types (`ModuleSpec`, `ToolCapability`, `ModuleSelection`), and `select_surface` are gone, including where other `core` modules and `openmarkets.services` re-exported them | Read `openmarkets.core.registry.get_registry()`, `profile_catalog()`, and `openmarkets.core.catalog.resolve_catalog()` instead |
+| `load_service`, `tool_sources`, and `module_sources` in `openmarkets.core.profiles` are gone | Import service classes from `openmarkets.services`. For the sources of a tool, use `get_registry().tool_sources(module, tool)`, or `resolve_catalog().tools[tool].sources` for the enabled ones |
+| `service_cached` stores only results that satisfy the declared return type, and `cached`, `service_cached`, and `provider_operation` refuse coroutines and generators | Return the declared model rather than a dict standing in for it |
+| `ProviderRuntime()` without `providers` enables the installed providers, not every registered one | Name providers to require them: `ProviderRuntime(providers=frozenset({"yahoo"}))` fails with the install command when a dependency is missing |
+
+Routed results are now checked before they are returned or cached. A history
+must be for the requested symbol, period, interval, and session, come from the
+selected source, declare the adjustment that was requested, contain at least
+one close, and have timezone-aware, strictly increasing timestamps. A plugin's
+history must also be sampled at the requested interval. An index snapshot must describe only distinct, known
+benchmarks from the selected source, with positive levels and ISO dates, and
+account for the rest in `missing_symbols`. Violations raise
+`ProviderContractError`, and an empty result raises `DataUnavailableError`.
+The exact rules are listed under
+[provider plugins](plugins.md#4-contribute-sources-to-routed-tools).
+
+Each server resolves its tool surface once: which providers are enabled, which
+tools are published, and which sources serve them. Registration, request
+routing, and the `openmarkets://reference/providers` resource all read that one
+catalog. A direct Python caller without a server gets the default catalog of
+the installation, so both choose the same source when `source` is omitted.
 
 Python-version markers retain the existing NumPy minimums for Python 3.11/3.12,
 3.13, and 3.14. Development dependency groups remain separate from distribution
@@ -141,6 +187,7 @@ requirements.
 Python callers can import provider schemas and numerical helpers directly after
 a normal installation. Runtime filtering avoids loading unselected providers,
 but does not remove their installed dependencies.
+
 
 ## Context usage
 

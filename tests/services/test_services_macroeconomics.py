@@ -2,6 +2,7 @@
 
 from unittest.mock import Mock
 
+from openmarkets.providers.fred.service import MacroeconomicsService
 from openmarkets.schemas.macroeconomics import (
     EmploymentSummary,
     FinancialStressSummary,
@@ -13,7 +14,6 @@ from openmarkets.schemas.macroeconomics import (
     MacroeconomicSeries,
     PCESummary,
 )
-from openmarkets.services.macroeconomics import MacroeconomicsService
 
 
 def test_macroeconomics_service_delegation():

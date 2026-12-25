@@ -9,7 +9,7 @@ from curl_cffi.requests.exceptions import HTTPError
 from yfinance.config import YfConfig
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
-from openmarkets.repositories.holdings import YFinanceHoldingsRepository
+from openmarkets.providers.yahoo.repositories.holdings import YFinanceHoldingsRepository
 
 
 class TestYFinanceHoldingsRepository:

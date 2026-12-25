@@ -1,12 +1,13 @@
 """SDK adaptation must keep schemas and actual dispatch restrictions aligned."""
 
 from types import SimpleNamespace
-from typing import Literal
+from typing import Annotated, Literal
 from unittest.mock import Mock
 
 import pytest
 from mcp import Client
 from mcp.server import MCPServer
+from pydantic import AfterValidator, Field, WithJsonSchema
 
 from openmarkets.core.mcp_compat import configure_tool_arguments
 
@@ -66,6 +67,65 @@ def test_inconsistent_source_contract_fails_closed(choices):
 
     with pytest.raises(RuntimeError, match="source contract"):
         configure_tool_arguments(server, {"lookup": choices})
+
+
+@pytest.mark.parametrize("default", ["wsj", "yahoo", ...])
+def test_a_routed_tool_must_leave_an_omitted_source_to_the_servers_preference(default):
+    """A default in the signature would answer for the server: another source, or one it has not enabled."""
+    server = MCPServer("defaulted")
+
+    def lookup(source: str | None = default) -> str:
+        return "result"
+
+    server.tool()(lookup)
+    with pytest.raises(RuntimeError, match="source contract for MCP tool lookup: source must default to None"):
+        configure_tool_arguments(server, {"lookup": ("wsj",)})
+
+
+@pytest.mark.parametrize(
+    "annotation",
+    [
+        Annotated[str | None, Field(max_length=3)],
+        Annotated[str | None, AfterValidator(lambda value: value)],
+        Annotated[str | None, WithJsonSchema({"type": "string"})],
+    ],
+)
+def test_a_routed_tools_source_must_not_carry_its_own_constraints(annotation):
+    """They would survive the restricted annotation and refuse a source that the schema offers."""
+    server = MCPServer("constrained")
+
+    def lookup(source=None) -> str:
+        return "result"
+
+    lookup.__annotations__["source"] = annotation
+    server.tool()(lookup)
+    with pytest.raises(RuntimeError, match="lookup: source must not carry its own constraints"):
+        configure_tool_arguments(server, {"lookup": ("wsj", "yahoo")})
+
+
+@pytest.mark.parametrize("alias", [{"alias": "src"}, {"validation_alias": "src"}])
+def test_a_routed_tools_source_must_be_published_under_that_name(alias):
+    server = MCPServer("aliased")
+
+    def lookup(source=None) -> str:
+        return "result"
+
+    lookup.__annotations__["source"] = Annotated[str | None, Field(**alias)]
+    server.tool()(lookup)
+    with pytest.raises(RuntimeError, match="lookup: source must not have an alias"):
+        configure_tool_arguments(server, {"lookup": ("wsj", "yahoo")})
+
+
+@pytest.mark.parametrize("note", ["Provider to ask", Field(description="Provider to ask")])
+def test_a_described_source_argument_is_accepted(note):
+    server = MCPServer("described")
+
+    def lookup(source=None) -> str:
+        return "result"
+
+    lookup.__annotations__["source"] = Annotated[str | None, note]
+    server.tool()(lookup)
+    configure_tool_arguments(server, {"lookup": ("wsj", "yahoo")})
 
 
 def test_publication_spies_need_no_sdk_adaptation():

@@ -11,8 +11,8 @@ if TYPE_CHECKING:
     from curl_cffi.requests import Session
 
 from openmarkets.core.cache import TTLCache
+from openmarkets.core.catalog import ServerCatalog, resolve_catalog
 from openmarkets.core.concurrency import ExecutionPool
-from openmarkets.core.profiles import PROVIDER_NAMES
 
 
 class ProviderRuntime:
@@ -24,13 +24,39 @@ class ProviderRuntime:
     """
 
     def __init__(
-        self, timeout: float = 5.0, *, session: Session | None = None, providers: frozenset[str] = PROVIDER_NAMES
+        self,
+        timeout: float = 5.0,
+        *,
+        session: Session | None = None,
+        providers: frozenset[str] | None = None,
+        catalog: ServerCatalog | None = None,
     ):
+        """Bind resources to one resolved catalog.
+
+        A server passes its catalog. Direct callers may name ``providers``
+        instead, or omit both to enable every provider that is installed. Both
+        of those resolve against the process registry; a catalog resolved from
+        another registry keeps that registry for everything bound to this runtime.
+        """
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("Provider timeout must be positive")
-        if not providers or not providers <= PROVIDER_NAMES:
-            raise ValueError("Runtime providers must be a nonempty supported selection")
-        self._providers = frozenset(providers)
+        if catalog is None:
+            if providers is not None and not providers:
+                raise ValueError("Runtime providers must be a nonempty supported selection")
+            try:
+                catalog = resolve_catalog(
+                    providers="all" if providers is None else ",".join(sorted(providers)), allow_empty=True
+                )
+            except ValueError as exc:
+                raise ValueError(f"Runtime providers must be a nonempty supported selection: {exc}") from exc
+            # The selection is parsed as text there; "all" or "sec,yahoo" is not the name of a provider.
+            if providers is not None and catalog.enabled != providers:
+                raise ValueError(
+                    f"Runtime providers must be a nonempty supported selection: {sorted(providers)} are not provider names"
+                )
+        elif providers is not None:
+            raise ValueError("Pass either providers or a catalog, not both")
+        self._catalog = catalog
         self.timeout = timeout
         self.started_at = time.monotonic()
         self.cache = TTLCache()
@@ -41,9 +67,14 @@ class ProviderRuntime:
         self._closed = False
 
     @property
+    def catalog(self) -> ServerCatalog:
+        """The resolved tool surface; fixed with the server schema and cache identity."""
+        return self._catalog
+
+    @property
     def providers(self) -> frozenset[str]:
-        """Enabled sources stay fixed with the server schema and cache identity."""
-        return self._providers
+        """Enabled providers of the catalog."""
+        return self._catalog.enabled
 
     def uses_session(self, session: Session) -> bool:
         """Check an existing transport's identity without creating a lazy session."""

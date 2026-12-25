@@ -1,19 +1,10 @@
 """Research workflows and reference material for the selected MCP surface."""
 
 import json
-from collections.abc import Mapping
 
 from mcp.server import MCPServer
 
-from openmarkets.core.profiles import TOOL_CAPABILITIES
-
-_PROVIDER_DESCRIPTIONS = {
-    "yahoo": "Yahoo Finance: company data, quotes, histories, funds, options, and portfolio inputs.",
-    "wsj": "WSJ: provider-native histories, market benchmarks, commodities, currencies, and rates.",
-    "sec": "SEC EDGAR: official filings, company identifiers, and reported XBRL facts.",
-    "fred": "FRED: macroeconomic series; observation dates and frequencies vary by series.",
-    "greenmarkets": "Green Markets: the weekly North American fertilizer price index.",
-}
+from openmarkets.core.catalog import ServerCatalog
 
 _DATA_CONVENTIONS = """# Financial data conventions
 
@@ -44,21 +35,20 @@ outputs are not personalized investment advice.
 """
 
 
-def register_research_context(server: MCPServer, tool_sources: Mapping[str, tuple[str, ...]]) -> None:
+def register_research_context(server: MCPServer, catalog: ServerCatalog) -> None:
     """Register read-only context without fetching data or loading more adapters.
 
-    Capture the validated publication manifest of this server, so prompts cannot
-    suggest disabled tools and reference material cannot report another server's
-    enabled providers. Source tuples retain each tool's preference order.
-    Provider descriptions are optional prose; the manifest defines availability.
+    Read this server's resolved catalog, so prompts cannot suggest disabled
+    tools and reference material cannot report another server's enabled
+    providers. Source tuples retain each tool's preference order. Provider
+    descriptions come from plugin manifests.
     """
-    enabled = sorted({provider for choices in tool_sources.values() for provider in choices})
+    tool_sources = {name: tool.sources for name, tool in catalog.tools.items()}
+    serving = sorted({provider for choices in tool_sources.values() for provider in choices})
     provider_reference = json.dumps(
         {
-            "providers": {provider: _PROVIDER_DESCRIPTIONS.get(provider, provider) for provider in enabled},
-            "tool_source_preferences": {
-                tool: choices for tool, choices in sorted(tool_sources.items()) if tool in TOOL_CAPABILITIES
-            },
+            "providers": {provider: catalog.registry.providers[provider].description for provider in serving},
+            "tool_source_preferences": dict(sorted(catalog.source_choices.items())),
             "automatic_fallback": False,
         },
         indent=2,

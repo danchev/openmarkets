@@ -14,8 +14,8 @@ from mcp import Client
 from mcp.server import MCPServer
 
 from openmarkets.core.runtime import ProviderRuntime
-from openmarkets.repositories.portfolio import QuantPortfolioRepository
-from openmarkets.services.portfolio import PortfolioService
+from openmarkets.providers.yahoo.repositories.portfolio import QuantPortfolioRepository
+from openmarkets.providers.yahoo.services.portfolio import PortfolioService
 
 ASSETS = ["AAPL", "MSFT", "GOOG"]
 FACTORS = ["SPY", "QQQ", "IWM", "TLT", "GLD"]

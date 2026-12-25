@@ -2,7 +2,7 @@
 
 from unittest.mock import Mock, patch
 
-from openmarkets.repositories.commodities import WSJCommoditiesRepository
+from openmarkets.providers.wsj.repositories.commodities import WSJCommoditiesRepository
 
 
 def test_get_commodity_history():
@@ -19,7 +19,7 @@ def test_get_commodity_history():
         ],
     }
 
-    with patch("openmarkets.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
         history = repo.get_commodity_history("CRUDE_OIL")
         assert history.symbol == "CRUDE_OIL"
         assert history.name == "Crude Oil (WTI)"
@@ -36,7 +36,7 @@ def test_get_commodity_quote():
         "Series": [{"DataPoints": [[2000.0, 2020.0, 1995.0, 2015.5]]}],
     }
 
-    with patch("openmarkets.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
         quote = repo.get_commodity_quote("GOLD")
         assert quote.symbol == "GOLD"
         assert quote.price == 2015.5
@@ -50,7 +50,7 @@ def test_get_energy_quotes():
         "Series": [{"DataPoints": [[50.0, 52.0, 49.0, 51.0]]}],
     }
 
-    with patch("openmarkets.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
         quotes = repo.get_energy_quotes()
         assert len(quotes) == 5
         assert quotes[0].symbol == "CRUDE_OIL"
@@ -59,7 +59,7 @@ def test_get_energy_quotes():
 def test_get_commodity_history_empty():
     repo = WSJCommoditiesRepository()
     with patch(
-        "openmarkets.repositories.commodities.fetch_wsj_timeseries",
+        "openmarkets.providers.wsj.repositories.commodities.fetch_wsj_timeseries",
         return_value={"TimeInfo": {"Ticks": []}, "Series": []},
     ):
         history = repo.get_commodity_history("WHEAT")
@@ -72,7 +72,7 @@ def test_get_livestock_quotes():
         "TimeInfo": {"Ticks": [1616457600000]},
         "Series": [{"DataPoints": [[200.0, 205.0, 198.0, 202.5]]}],
     }
-    with patch("openmarkets.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
         quotes = repo.get_livestock_quotes()
         assert len(quotes) == 3
         assert quotes[0].symbol == "LIVE_CATTLE"
@@ -84,7 +84,7 @@ def test_get_softs_quotes():
         "TimeInfo": {"Ticks": [1616457600000]},
         "Series": [{"DataPoints": [[100.0, 105.0, 98.0, 102.5]]}],
     }
-    with patch("openmarkets.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.commodities.fetch_wsj_timeseries", return_value=mock_raw):
         quotes = repo.get_softs_quotes()
         assert len(quotes) == 4
         assert any(q.symbol == "COCOA" for q in quotes)
@@ -92,7 +92,7 @@ def test_get_softs_quotes():
 
 
 def test_get_fertilizer_index():
-    from openmarkets.repositories.greenmarkets import GreenMarketsRepository
+    from openmarkets.providers.greenmarkets.repository import GreenMarketsRepository
 
     mock_data = [{"data": [[1616457600000, 750.25], [1617062400000, 755.50]]}]
     mock_resp = Mock()

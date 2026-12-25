@@ -7,19 +7,19 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError
-from openmarkets.repositories.analysis import YFinanceAnalysisRepository
-from openmarkets.repositories.crypto import YFinanceCryptoRepository
-from openmarkets.repositories.financials import YFinanceFinancialsRepository
-from openmarkets.repositories.fixed_income import WSJFixedIncomeRepository
-from openmarkets.repositories.funds import YFinanceFundsRepository
-from openmarkets.repositories.history import WSJHistoryRepository
-from openmarkets.repositories.holdings import YFinanceHoldingsRepository
-from openmarkets.repositories.macroeconomics import FREDMacroeconomicsRepository
-from openmarkets.repositories.options import YFinanceOptionsRepository
-from openmarkets.repositories.sector_industry import YFinanceSectorIndustryRepository
-from openmarkets.repositories.stock import YFinanceStockRepository
+from openmarkets.providers.fred.repository import FREDMacroeconomicsRepository
+from openmarkets.providers.wsj.repositories.fixed_income import WSJFixedIncomeRepository
+from openmarkets.providers.wsj.repositories.history import WSJHistoryRepository
+from openmarkets.providers.wsj.services.forex import ForexService
+from openmarkets.providers.yahoo.repositories.analysis import YFinanceAnalysisRepository
+from openmarkets.providers.yahoo.repositories.crypto import YFinanceCryptoRepository
+from openmarkets.providers.yahoo.repositories.financials import YFinanceFinancialsRepository
+from openmarkets.providers.yahoo.repositories.funds import YFinanceFundsRepository
+from openmarkets.providers.yahoo.repositories.holdings import YFinanceHoldingsRepository
+from openmarkets.providers.yahoo.repositories.options import YFinanceOptionsRepository
+from openmarkets.providers.yahoo.repositories.sector_industry import YFinanceSectorIndustryRepository
+from openmarkets.providers.yahoo.repositories.stock import YFinanceStockRepository
 from openmarkets.repositories.technical_analysis import YFinanceTechnicalAnalysisRepository
-from openmarkets.services.forex import ForexService
 
 
 # ---------------------------------------------------------------------------
@@ -55,7 +55,8 @@ def test_stock_edge_case_valuation_history_empty_for_crypto():
 def test_stock_wsj_edge_case_zero_ticks_intraday():
     repo = WSJHistoryRepository()
     with patch(
-        "openmarkets.repositories.history.fetch_wsj_timeseries", return_value={"TimeInfo": {"Ticks": []}, "Series": []}
+        "openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries",
+        return_value={"TimeInfo": {"Ticks": []}, "Series": []},
     ):
         with pytest.raises(DataUnavailableError):
             repo.get_history("TSLA", period="1d")
@@ -66,7 +67,7 @@ def test_stock_wsj_edge_case_zero_ticks_intraday():
 # ---------------------------------------------------------------------------
 def test_options_edge_case_no_options_chain():
     repo = YFinanceOptionsRepository()
-    with patch("openmarkets.repositories.options.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.options.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.options = ()
         expirations = repo.get_option_expiration_dates("NO_OPTIONS_TICKER")
         assert expirations == []
@@ -77,7 +78,7 @@ def test_options_edge_case_no_options_chain():
 # ---------------------------------------------------------------------------
 def test_financials_edge_case_missing_sec_filings():
     repo = YFinanceFinancialsRepository()
-    with patch("openmarkets.repositories.financials.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.financials.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.get_sec_filings.return_value = None
         filings = repo.get_sec_filings("FOREIGN_ADR")
         assert filings == []
@@ -85,7 +86,7 @@ def test_financials_edge_case_missing_sec_filings():
 
 def test_financials_edge_case_empty_financial_calendar():
     repo = YFinanceFinancialsRepository()
-    with patch("openmarkets.repositories.financials.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.financials.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.get_calendar.return_value = None
         with pytest.raises(DataUnavailableError):
             repo.get_financial_calendar("TICKER")
@@ -96,7 +97,7 @@ def test_financials_edge_case_empty_financial_calendar():
 # ---------------------------------------------------------------------------
 def test_analysis_edge_case_zero_analyst_coverage():
     repo = YFinanceAnalysisRepository()
-    with patch("openmarkets.repositories.analysis.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.analysis.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.upgrades_downgrades = None
         recs = repo.get_recommendation_changes("MICRO_CAP")
         assert recs == []
@@ -107,7 +108,7 @@ def test_analysis_edge_case_zero_analyst_coverage():
 # ---------------------------------------------------------------------------
 def test_holdings_edge_case_empty_insider_purchases():
     repo = YFinanceHoldingsRepository()
-    with patch("openmarkets.repositories.holdings.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.holdings.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.get_insider_purchases.return_value = None
         purchases = repo.get_insider_purchases("IPO_COMPANY")
         assert purchases == []
@@ -118,7 +119,7 @@ def test_holdings_edge_case_empty_insider_purchases():
 # ---------------------------------------------------------------------------
 def test_sector_industry_edge_case_missing_reports():
     repo = YFinanceSectorIndustryRepository()
-    with patch("openmarkets.repositories.sector_industry.yf.Sector") as mock_sec:
+    with patch("openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector") as mock_sec:
         mock_sec.return_value.research_reports = None
         reports = repo.get_sector_research_reports("technology")
         assert reports == []
@@ -133,7 +134,7 @@ def test_forex_edge_case_valid_and_inverted():
         "TimeInfo": {"Ticks": [1616457600000]},
         "Series": [{"DataPoints": [[1.085]]}],
     }
-    with patch("openmarkets.repositories.forex.fetch_wsj_timeseries", return_value=mock_ts):
+    with patch("openmarkets.providers.wsj.repositories.forex.fetch_wsj_timeseries", return_value=mock_ts):
         quote_slash = svc.get_forex_quote("EUR/USD")
         quote_no_slash = svc.get_forex_quote("EURUSD")
         assert quote_slash.pair == "EURUSD"
@@ -149,7 +150,7 @@ def test_crypto_edge_case_unknown_symbol():
     from openmarkets.core.exceptions import DataUnavailableError
 
     repo = YFinanceCryptoRepository()
-    with patch("openmarkets.repositories.crypto.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.crypto.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.fast_info = {}
         with pytest.raises(DataUnavailableError):
             repo.get_crypto_info("NON_EXISTENT_COIN_XYZ")
@@ -160,7 +161,7 @@ def test_crypto_edge_case_unknown_symbol():
 # ---------------------------------------------------------------------------
 def test_funds_edge_case_pure_equity_has_no_bonds():
     repo = YFinanceFundsRepository()
-    with patch("openmarkets.repositories.funds.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.funds.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.get_funds_data.return_value = SimpleNamespace(bond_holdings=None)
         bonds = repo.get_fund_bond_holdings("SPY")
         assert bonds == []
@@ -168,7 +169,7 @@ def test_funds_edge_case_pure_equity_has_no_bonds():
 
 def test_funds_edge_case_pure_bond_has_no_equities():
     repo = YFinanceFundsRepository()
-    with patch("openmarkets.repositories.funds.yf.Ticker") as mock_ticker:
+    with patch("openmarkets.providers.yahoo.repositories.funds.yf.Ticker") as mock_ticker:
         mock_ticker.return_value.get_funds_data.return_value = SimpleNamespace(equity_holdings=None)
         equities = repo.get_fund_equity_holdings("BND")
         assert equities == []
@@ -210,7 +211,7 @@ def test_fixed_income_curve_inversion_boundary():
         val = 4.0 if "2Y" in wsj_key else 3.5
         return {"TimeInfo": {"Ticks": [1616457600000]}, "Series": [{"DataPoints": [[val]]}]}
 
-    with patch("openmarkets.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.wsj.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch):
         curve = repo.get_treasury_yield_curve()
         assert curve.is_inverted is True
         assert curve.spread_2y_10y_bps == -50.0
@@ -220,7 +221,9 @@ def test_fixed_income_curve_inversion_boundary():
         val = 3.5 if "2Y" in wsj_key else 4.2
         return {"TimeInfo": {"Ticks": [1616457600000]}, "Series": [{"DataPoints": [[val]]}]}
 
-    with patch("openmarkets.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch_normal):
+    with patch(
+        "openmarkets.providers.wsj.repositories.fixed_income.fetch_wsj_timeseries", side_effect=mock_fetch_normal
+    ):
         curve_normal = repo.get_treasury_yield_curve()
         assert curve_normal.is_inverted is False
         assert curve_normal.spread_2y_10y_bps == 70.0
@@ -232,7 +235,7 @@ def test_fixed_income_curve_inversion_boundary():
 def test_macroeconomics_extreme_limit():
     repo = FREDMacroeconomicsRepository()
     mock_data = [{"date": f"2026-0{i}-01", "value": float(i)} for i in range(1, 6)]
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", return_value=mock_data):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", return_value=mock_data):
         # Limit larger than data returns all data
         series = repo.get_series("CPIAUCSL", limit=1000)
         assert len(series.data_points) == 5

@@ -7,11 +7,12 @@ import pytest
 from pydantic import AliasChoices, AliasPath, BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
-from openmarkets.core.provider import decode_model, provider_model, provider_operation, yahoo_operation
-from openmarkets.repositories.commodities import WSJCommoditiesRepository
-from openmarkets.repositories.financials import YFinanceFinancialsRepository
-from openmarkets.repositories.forex import WSJForexRepository
-from openmarkets.repositories.stock import YFinanceStockRepository
+from openmarkets.core.provider import decode_model, provider_model, provider_operation
+from openmarkets.providers.wsj.repositories.commodities import WSJCommoditiesRepository
+from openmarkets.providers.wsj.repositories.forex import WSJForexRepository
+from openmarkets.providers.yahoo.operation import yahoo_operation
+from openmarkets.providers.yahoo.repositories.financials import YFinanceFinancialsRepository
+from openmarkets.providers.yahoo.repositories.stock import YFinanceStockRepository
 from openmarkets.repositories.technical_analysis import YFinanceTechnicalAnalysisRepository
 from openmarkets.schemas.commodities import CommodityHistory
 from openmarkets.schemas.forex import ForexHistory
@@ -169,7 +170,7 @@ def test_named_financial_fields_are_decoded_before_returning_a_domain_model(monk
 
 
 def test_raw_option_dates_are_classified_as_provider_data(monkeypatch):
-    from openmarkets.repositories.options import YFinanceOptionsRepository
+    from openmarkets.providers.yahoo.repositories.options import YFinanceOptionsRepository
 
     monkeypatch.setattr("yfinance.Ticker", lambda *a, **kw: SimpleNamespace(options=["not a date"]))
     with pytest.raises(ProviderContractError, match="OptionExpirationDate"):

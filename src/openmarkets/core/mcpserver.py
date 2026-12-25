@@ -25,19 +25,16 @@ from starlette.routing import Route
 
 from openmarkets import __version__
 from openmarkets.core.cache import _GLOBAL_CACHE
+from openmarkets.core.catalog import ServerCatalog, resolve_catalog
 from openmarkets.core.config import Settings, get_settings, parse_request_state_keys
-from openmarkets.core.dependencies import MissingProviderDependencyError, require_providers
-from openmarkets.core.mcp_compat import configure_tool_arguments
-from openmarkets.core.profiles import (
-    DEFAULT_PROFILE,
-    TOOL_CAPABILITIES,
-    load_service,
-    select_surface,
-    selected_providers,
-    tool_sources,
-)
+from openmarkets.core.dependencies import MissingProviderDependencyError
+from openmarkets.core.mcp_compat import ToolConfigurationError, configure_tool_arguments, registered_tools
+from openmarkets.core.registry import DISABLE_PLUGINS_ENV, RegisteredService, get_registry, load_target
 from openmarkets.core.research_context import register_research_context
 from openmarkets.core.runtime import ProviderRuntime
+from openmarkets.core.sources import open_source
+from openmarkets.services.adapter import ServiceAdapter
+from openmarkets.services.utils import is_tool
 
 logger = logging.getLogger(__name__)
 
@@ -208,66 +205,98 @@ class CORSMCPServer(MCPServer):
         )
 
 
-def _register_all_services(
-    tool_registrar: MCPServer,
-    profile: str = DEFAULT_PROFILE,
-    *,
-    modules: str = "",
-    providers: str = "all",
-    runtime: ProviderRuntime | None = None,
-) -> dict[str, tuple[str, ...]]:
-    """Load selected modules and publish only tools belonging to selected providers.
+class _UnusablePluginError(Exception):
+    """A third-party provider passed manifest validation but cannot be loaded."""
 
-    Check provider dependencies before importing services, then validate all
-    selected tool names before publication. Invalid configuration must not
-    silently shrink the requested surface. Return the published tool names mapped
-    to enabled providers in preference order.
+    def __init__(self, provider: str, reason: str):
+        super().__init__(f"Provider '{provider}' cannot be loaded: {reason}")
+        self.provider = provider
+        self.reason = reason
+
+
+def _prepare_service(registered: RegisteredService, runtime: ProviderRuntime | None) -> Any:
+    """Import and construct one service, checking it against its manifest.
+
+    A service bound to another runtime, or to none, would choose sources from
+    the whole installation instead of from this server's enabled providers.
     """
-    selections = select_surface(profile, modules, providers)
-    required = {provider for selection in selections for provider in selection.providers}
-    require_providers(required)
-    try:
-        prepared = []
-        source_choices: dict[str, tuple[str, ...]] = {}
-        published_sources: dict[str, tuple[str, ...]] = {}
-        for selection in selections:
-            service = load_service(selection.name)(runtime=runtime)
-            declared = frozenset(service.tool_names())
-            unknown = (selection.tools or frozenset()) - declared
-            unknown_overrides = {
-                name for name, capability in TOOL_CAPABILITIES.items() if capability.module == selection.name
-            } - declared
-            if unknown or unknown_overrides:
-                raise ValueError(f"Unknown tools in {selection.name}: {', '.join(sorted(unknown | unknown_overrides))}")
-            included = frozenset(
-                name
-                for name in declared
-                if (selection.tools is None or name in selection.tools)
-                and set(tool_sources(selection.name, name)) & selection.providers
-            )
-            if not included:
-                raise ValueError(f"No tools selected from {selection.name}")
-            for name in included:
-                published_sources[name] = tuple(
-                    source for source in tool_sources(selection.name, name) if source in selection.providers
-                )
-                if name in TOOL_CAPABILITIES and len(TOOL_CAPABILITIES[name].sources) > 1:
-                    source_choices[name] = published_sources[name]
-            prepared.append((service, included))
-        for service, included in prepared:
-            service.register_tool_methods(tool_registrar, include=included)
-        configure_tool_arguments(tool_registrar, source_choices)
-        logger.info(
-            "Tool registration completed for modules %s and providers %s.",
-            tuple(selection.name for selection in selections),
-            sorted(required),
+    contribution = registered.contribution
+    service_type = load_target(contribution.target)
+    marked = {name for name in dir(service_type) if is_tool(getattr(service_type, name, None))}
+    if marked != set(contribution.tools):
+        raise ValueError(
+            f"Unknown tools in {contribution.module}: {contribution.target} publishes "
+            f"{', '.join(sorted(marked ^ set(contribution.tools)))} differently from its manifest"
         )
-        return published_sources
-    except MissingProviderDependencyError:
+    if not (isinstance(service_type, type) and issubclass(service_type, ServiceAdapter)):
+        raise TypeError(f"{contribution.target} must derive from ServiceAdapter, which holds its runtime")
+    service = service_type(runtime=runtime)
+    if service.runtime is not runtime:
+        raise ValueError(f"{contribution.target} did not keep the runtime it was constructed with")
+    return service
+
+
+def _raise_if_third_party_failure(
+    catalog: ServerCatalog, owner: str | None, subject: str, failure: BaseException
+) -> None:
+    """Raise _UnusablePluginError if a third-party provider owns what failed; otherwise return."""
+    if owner in catalog.registry.third_party:
+        raise _UnusablePluginError(str(owner), f"{subject}: {type(failure).__name__}: {failure}") from failure
+
+
+def _register_catalog(tool_registrar: MCPServer, catalog: ServerCatalog, runtime: ProviderRuntime | None) -> None:
+    """Publish exactly the catalog's tools, under exactly the catalog's names.
+
+    Every service is imported, checked against its manifest, and constructed
+    before anything is published. After each service registers, the published
+    tools are compared with the catalog so far, so a tool can neither be
+    dropped, added, nor answered by another implementation, and the service
+    that caused a difference is known. A failure in a third-party provider's
+    service, source, or tool at any of these steps raises _UnusablePluginError;
+    any other failure is a registration error.
+    """
+    prepared = []
+    for registered, names in catalog.services:
+        try:
+            service = _prepare_service(registered, runtime)
+        except (Exception, SystemExit) as exc:
+            _raise_if_third_party_failure(catalog, registered.owner, registered.contribution.target, exc)
+            raise
+        prepared.append((registered, service, names))
+    # A third-party source serves built-in tools, so it must load as well.
+    for provider in sorted(catalog.required & catalog.registry.third_party):
+        for port in catalog.registry.ports:
+            if provider not in catalog.port_sources(port):
+                continue
+            try:
+                open_source(port, provider, runtime=runtime)
+            except (Exception, SystemExit) as exc:
+                _raise_if_third_party_failure(catalog, provider, f"{port} source", exc)
+                raise
+    expected: dict[str, Any] = {}
+    for registered, service, names in prepared:
+        try:
+            service.register_tool_methods(tool_registrar, include=names)
+            expected.update({name: getattr(service, name) for name in names})
+            published = registered_tools(tool_registrar)
+            if published is not None:
+                differing = published.keys() ^ expected.keys() | {
+                    name for name, method in expected.items() if published.get(name) != method
+                }
+                if differing:
+                    raise RuntimeError(
+                        f"Published tools differ from the resolved catalog: {', '.join(sorted(differing))}"
+                    )
+        except (Exception, SystemExit) as exc:
+            _raise_if_third_party_failure(catalog, registered.owner, registered.contribution.target, exc)
+            raise
+    try:
+        configure_tool_arguments(tool_registrar, catalog.source_choices)
+    except ToolConfigurationError as exc:
+        published_tool = catalog.tools.get(exc.tool_name)
+        if published_tool is not None:
+            _raise_if_third_party_failure(catalog, published_tool.service.owner, f"tool {exc.tool_name}", exc)
         raise
-    except Exception as exception:
-        logger.exception("Failed to register tools for profile '%s'.", profile)
-        raise RuntimeError("Tool registration failed. See logs for details.") from exception
 
 
 def _parse_allowed_origins(cors_allow_origins: str) -> list[str]:
@@ -295,11 +324,12 @@ def _parse_allowed_origins(cors_allow_origins: str) -> list[str]:
     return list(seen)
 
 
-def _create_server(configuration: Settings) -> CORSMCPServer:
-    """Create a new MCP server instance.
+def _create_server(configuration: Settings, catalog: ServerCatalog) -> CORSMCPServer:
+    """Create a new MCP server instance bound to one resolved catalog.
 
     Args:
         configuration: Application configuration settings.
+        catalog: The tool surface this server publishes.
 
     Returns:
         MCPServer: New server instance.
@@ -308,7 +338,7 @@ def _create_server(configuration: Settings) -> CORSMCPServer:
     request_state_security = (
         RequestStateSecurity(keys=request_state_keys, audience=configuration.name) if request_state_keys else None
     )
-    runtime = ProviderRuntime(configuration.timeout, providers=selected_providers(configuration.providers))
+    runtime = ProviderRuntime(configuration.timeout, catalog=catalog)
     try:
         return CORSMCPServer(
             name=configuration.name,
@@ -328,8 +358,29 @@ def _create_server(configuration: Settings) -> CORSMCPServer:
         raise
 
 
+def _log_providers(catalog: ServerCatalog) -> None:
+    """Tell the operator which providers were left out and which third-party plugins are in use.
+
+    This belongs to server creation, not to the registry, which is built once
+    per process and does not know what a server selected.
+    """
+    if catalog.skipped:
+        logger.warning("Some providers are not available. %s", catalog.skipped)
+    registry = catalog.registry
+    for provider in sorted(registry.third_party & catalog.enabled):
+        distribution = registry.distributions.get(provider, "an unknown distribution")
+        logger.info("Loaded third-party provider plugin '%s' from %s", provider, distribution)
+
+
 def create_mcp(config: Settings | None = None) -> CORSMCPServer:
     """Create and configure the MCP server with registered tool methods.
+
+    The catalog is resolved once and shared by the runtime, tool registration,
+    and the provider reference. Resolution checks the dependencies of every
+    named provider, before any service is imported. With ``providers="all"`` a
+    third-party provider that cannot be loaded or registered is logged and left
+    out, and the catalog is resolved again without it; a provider named
+    explicitly must load.
 
     Args:
         config: Application configuration settings. Uses default if None.
@@ -338,23 +389,54 @@ def create_mcp(config: Settings | None = None) -> CORSMCPServer:
         MCPServer: Configured MCP server instance.
 
     Raises:
+        MissingProviderDependencyError: If a named provider's dependency is absent.
         RuntimeError: If tool registration fails.
     """
     configuration = config if config is not None else get_settings()
-    server = _create_server(configuration)
-    try:
-        published_sources = _register_all_services(
-            server,
-            profile=configuration.profile,
-            modules=configuration.modules,
-            providers=configuration.providers,
-            runtime=server.provider_runtime,
+    registry = get_registry()
+    excluded: dict[str, str] = {}
+    while True:
+        try:
+            catalog = resolve_catalog(
+                configuration.profile, configuration.modules, configuration.providers, registry, excluded=excluded
+            )
+        except ValueError as exception:
+            if not excluded:
+                raise
+            # Nothing is left to publish once the unusable plugins logged above are left out.
+            raise RuntimeError("Tool registration failed. See logs for details.") from exception
+        server = _create_server(configuration, catalog)
+        try:
+            _register_catalog(server, catalog, server.provider_runtime)
+            register_research_context(server, catalog)
+        except _UnusablePluginError as failure:
+            server.close()
+            if catalog.explicit:
+                logger.exception("Failed to register tools for profile '%s'.", catalog.profile)
+                raise RuntimeError("Tool registration failed. See logs for details.") from failure
+            # Each pass excludes one more provider, so this terminates.
+            excluded[failure.provider] = failure.reason
+            logger.error(
+                "Left out provider plugin '%s': %s. Uninstall it or set %s=1.",
+                failure.provider,
+                failure.reason,
+                DISABLE_PLUGINS_ENV,
+            )
+            continue
+        except MissingProviderDependencyError:
+            server.close()
+            raise
+        except BaseException as exception:
+            server.close()
+            if not isinstance(exception, Exception):
+                raise
+            logger.exception("Failed to register tools for profile '%s'.", catalog.profile)
+            raise RuntimeError("Tool registration failed. See logs for details.") from exception
+        _log_providers(catalog)
+        logger.info(
+            "Tool registration completed for modules %s and providers %s.", catalog.modules, sorted(catalog.required)
         )
-        register_research_context(server, published_sources)
-    except BaseException:
-        server.close()
-        raise
-    return server
+        return server
 
 
 async def export_schema_async(mcp_instance: MCPServer | None = None) -> list[dict]:

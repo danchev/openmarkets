@@ -1,41 +1,76 @@
-"""MCP adapter types, imported on demand to isolate optional providers."""
+"""Service framework and the routed services owned by the core package.
 
-from typing import TYPE_CHECKING
+Provider services live with their provider under ``openmarkets.providers``.
+Their historical names remain importable from here and are resolved on demand,
+so importing this package loads no provider.
+"""
 
-from openmarkets.core.profiles import MODULES, load_service
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
 
+# Type checkers resolve the names statically; at run time they load on demand.
 if TYPE_CHECKING:
-    from openmarkets.services.analysis import AnalysisService
-    from openmarkets.services.commodities import CommoditiesService
-    from openmarkets.services.crypto import CryptoService
-    from openmarkets.services.financials import FinancialsService
-    from openmarkets.services.fixed_income import FixedIncomeService
-    from openmarkets.services.forex import ForexService
-    from openmarkets.services.funds import FundsService
-    from openmarkets.services.holdings import HoldingsService
-    from openmarkets.services.macroeconomics import MacroeconomicsService
-    from openmarkets.services.markets import MarketsService
-    from openmarkets.services.options import OptionsService
-    from openmarkets.services.portfolio import PortfolioService
-    from openmarkets.services.screener import ScreenerService
-    from openmarkets.services.sec import SECService
-    from openmarkets.services.sector_industry import SectorIndustryService
-    from openmarkets.services.stock import StockService
-    from openmarkets.services.technical_analysis import TechnicalAnalysisService
+    from openmarkets.providers.fred.service import MacroeconomicsService as MacroeconomicsService
+    from openmarkets.providers.greenmarkets.service import FertilizerService as FertilizerService
+    from openmarkets.providers.sec.service import SECService as SECService
+    from openmarkets.providers.wsj.services.commodities import CommoditiesService as CommoditiesService
+    from openmarkets.providers.wsj.services.fixed_income import FixedIncomeService as FixedIncomeService
+    from openmarkets.providers.wsj.services.forex import ForexService as ForexService
+    from openmarkets.providers.yahoo.services.analysis import AnalysisService as AnalysisService
+    from openmarkets.providers.yahoo.services.crypto import CryptoService as CryptoService
+    from openmarkets.providers.yahoo.services.financials import FinancialsService as FinancialsService
+    from openmarkets.providers.yahoo.services.funds import FundsService as FundsService
+    from openmarkets.providers.yahoo.services.holdings import HoldingsService as HoldingsService
+    from openmarkets.providers.yahoo.services.markets import MarketsService as MarketsService
+    from openmarkets.providers.yahoo.services.options import OptionsService as OptionsService
+    from openmarkets.providers.yahoo.services.portfolio import PortfolioService as PortfolioService
+    from openmarkets.providers.yahoo.services.screener import ScreenerService as ScreenerService
+    from openmarkets.providers.yahoo.services.sector_industry import SectorIndustryService as SectorIndustryService
+    from openmarkets.providers.yahoo.services.stock import StockService as StockService
+    from openmarkets.services.history import PriceHistoryService as PriceHistoryService
+    from openmarkets.services.indices import MarketIndexService as MarketIndexService
+    from openmarkets.services.technical_analysis import TechnicalAnalysisService as TechnicalAnalysisService
 
+_SERVICES = {
+    "AnalysisService": "openmarkets.providers.yahoo.services.analysis",
+    "CommoditiesService": "openmarkets.providers.wsj.services.commodities",
+    "CryptoService": "openmarkets.providers.yahoo.services.crypto",
+    "FertilizerService": "openmarkets.providers.greenmarkets.service",
+    "FinancialsService": "openmarkets.providers.yahoo.services.financials",
+    "FixedIncomeService": "openmarkets.providers.wsj.services.fixed_income",
+    "ForexService": "openmarkets.providers.wsj.services.forex",
+    "FundsService": "openmarkets.providers.yahoo.services.funds",
+    "HoldingsService": "openmarkets.providers.yahoo.services.holdings",
+    "MacroeconomicsService": "openmarkets.providers.fred.service",
+    "MarketIndexService": "openmarkets.services.indices",
+    "MarketsService": "openmarkets.providers.yahoo.services.markets",
+    "OptionsService": "openmarkets.providers.yahoo.services.options",
+    "PortfolioService": "openmarkets.providers.yahoo.services.portfolio",
+    "PriceHistoryService": "openmarkets.services.history",
+    "SECService": "openmarkets.providers.sec.service",
+    "ScreenerService": "openmarkets.providers.yahoo.services.screener",
+    "SectorIndustryService": "openmarkets.providers.yahoo.services.sector_industry",
+    "StockService": "openmarkets.providers.yahoo.services.stock",
+    "TechnicalAnalysisService": "openmarkets.services.technical_analysis",
+}
+
+# A literal, so type checkers and star imports see the same names as _SERVICES.
 __all__ = [
     "AnalysisService",
     "CommoditiesService",
     "CryptoService",
+    "FertilizerService",
     "FinancialsService",
     "FixedIncomeService",
     "ForexService",
     "FundsService",
     "HoldingsService",
     "MacroeconomicsService",
+    "MarketIndexService",
     "MarketsService",
     "OptionsService",
     "PortfolioService",
+    "PriceHistoryService",
     "SECService",
     "ScreenerService",
     "SectorIndustryService",
@@ -44,12 +79,11 @@ __all__ = [
 ]
 
 
-def __getattr__(name: str):
-    for module_name, specification in MODULES.items():
-        if name == specification.service_class:
-            service_class = load_service(module_name)
-            globals()[name] = service_class
-            return service_class
+def __getattr__(name: str) -> Any:
+    if name in _SERVICES:
+        service_class = getattr(import_module(_SERVICES[name]), name)
+        globals()[name] = service_class
+        return service_class
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

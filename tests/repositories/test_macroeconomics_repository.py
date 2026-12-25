@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 import pytest
 
-from openmarkets.repositories.macroeconomics import FREDMacroeconomicsRepository
+from openmarkets.providers.fred.repository import FREDMacroeconomicsRepository
 from openmarkets.schemas.macroeconomics import (
     EmploymentSummary,
     FinancialStressSummary,
@@ -22,7 +22,7 @@ def test_get_series_known_and_unknown():
     repo = FREDMacroeconomicsRepository()
     mock_data = [{"date": "2026-06-01", "value": 332.5}, {"date": "2026-07-01", "value": 333.0}]
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", return_value=mock_data):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", return_value=mock_data):
         series = repo.get_series("CPIAUCSL", limit=10)
         assert isinstance(series, MacroeconomicSeries)
         assert series.series_id == "CPIAUCSL"
@@ -50,7 +50,7 @@ def test_get_cpi():
             return mock_headline
         return mock_core
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         summary = repo.get_cpi(limit=5)
         assert isinstance(summary, InflationSummary)
         assert summary.headline_cpi_latest == 315.0
@@ -64,7 +64,7 @@ def test_get_pce():
     mock_pce = [{"date": f"2025-{i:02d}-01", "value": 120.0 + i} for i in range(1, 13)]
     mock_pce.append({"date": "2026-01-01", "value": 135.0})
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", return_value=mock_pce):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", return_value=mock_pce):
         pce = repo.get_pce(limit=6)
         assert isinstance(pce, PCESummary)
         assert pce.core_pce_latest == 135.0
@@ -83,7 +83,7 @@ def test_get_employment():
             return mock_unrate
         return mock_payems
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         emp = repo.get_employment(limit=10)
         assert isinstance(emp, EmploymentSummary)
         assert emp.unemployment_rate_percent == 4.1
@@ -101,7 +101,7 @@ def test_get_interest_rates():
             return mock_dff
         return mock_sofr
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         rates = repo.get_interest_rates()
         assert isinstance(rates, InterestRatesSummary)
         assert rates.effective_fed_funds_rate == 3.63
@@ -118,7 +118,7 @@ def test_get_gdp():
             return mock_real
         return mock_nom
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         gdp = repo.get_gdp()
         assert isinstance(gdp, GDPSummary)
         assert gdp.real_gdp_billions == 24200.0
@@ -137,7 +137,7 @@ def test_get_liquidity():
             return mock_m2
         return mock_walcl
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         liq = repo.get_liquidity()
         assert isinstance(liq, LiquiditySummary)
         assert liq.m2_money_supply_billions == 23000.0
@@ -155,7 +155,7 @@ def test_get_inflation_expectations():
             return mock_5y
         return mock_10y
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         exp = repo.get_inflation_expectations()
         assert isinstance(exp, InflationExpectationsSummary)
         assert exp.breakeven_5y_percent == 2.22
@@ -172,7 +172,7 @@ def test_get_financial_stress():
             return mock_stress
         return mock_oas
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", side_effect=mock_fetch):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", side_effect=mock_fetch):
         stress = repo.get_financial_stress()
         assert isinstance(stress, FinancialStressSummary)
         assert stress.financial_stress_index == -0.52
@@ -188,7 +188,7 @@ def test_yoy_requires_exact_prior_year_date_and_sorts_observations():
     points.extend({"date": f"2024-{month:02d}-01", "value": 100.0 + month} for month in range(1, 13) if month != 2)
     points.append({"date": "2023-12-01", "value": 99.0})
 
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", return_value=points):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", return_value=points):
         result = repo.get_cpi()
     assert result.headline_cpi_date == "2025-02-01"
     assert result.cpi_yoy_percent is None
@@ -199,6 +199,6 @@ def test_duplicate_macro_dates_fail_provider_contract():
 
     repo = FREDMacroeconomicsRepository()
     duplicate = [{"date": "2025-01-01", "value": 1.0}, {"date": "2025-01-01", "value": 2.0}]
-    with patch("openmarkets.repositories.macroeconomics.fetch_fred_timeseries", return_value=duplicate):
+    with patch("openmarkets.providers.fred.repository.fetch_fred_timeseries", return_value=duplicate):
         with pytest.raises(ProviderContractError, match="duplicate"):
             repo.get_series("CPIAUCSL")

@@ -31,6 +31,17 @@ def observation_datetime(value: object) -> datetime:
     raise ValueError("History observation dates must be real dates or ISO timestamps")
 
 
+def not_a_flag(value: object) -> object:
+    """Refuse booleans, including NumPy ones, where a number is reported.
+
+    Strict validation refuses only Python's bool; ``numpy.True_`` converts to
+    1.0. The dtype is inspected so that schemas need not import NumPy.
+    """
+    if isinstance(value, bool) or getattr(getattr(value, "dtype", None), "kind", None) == "b":
+        raise ValueError("Input should be a valid number, not a boolean")
+    return value
+
+
 ISOCalendarDate = Annotated[str, BeforeValidator(iso_calendar_date)]
 FiniteReportedNumber = Annotated[int, Field(strict=True)] | Annotated[float, Field(strict=True, allow_inf_nan=False)]
 

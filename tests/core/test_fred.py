@@ -1,11 +1,11 @@
-"""Unit tests for openmarkets.core.fred client utilities."""
+"""Unit tests for openmarkets.providers.fred.client client utilities."""
 
 from unittest.mock import Mock
 
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderUnavailableError
-from openmarkets.core.fred import FRED_SERIES_CATALOG, fetch_fred_timeseries
+from openmarkets.providers.fred.client import FRED_SERIES_CATALOG, fetch_fred_timeseries
 
 
 def test_fred_series_catalog_contains_expected_series():

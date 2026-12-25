@@ -3,7 +3,7 @@
 import pytest
 
 from openmarkets.core.exceptions import ProviderContractError
-from openmarkets.repositories.screener import YFinanceScreenerRepository
+from openmarkets.providers.yahoo.repositories.screener import YFinanceScreenerRepository
 from openmarkets.schemas.screener import ScreenerResult
 
 
@@ -24,7 +24,7 @@ def test_screen_returns_parsed_result(screener_repository, monkeypatch):
     def fake_screen(query, count=None, offset=None, session=None):
         return fake_response
 
-    monkeypatch.setattr("openmarkets.repositories.screener.yf.screen", fake_screen)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.screener.yf.screen", fake_screen)
 
     result = screener_repository.screen("day_gainers")
 
@@ -47,7 +47,7 @@ def test_screen_normalizes_nan_metrics_to_none(screener_repository, monkeypatch)
         "quotes": [{"symbol": "AAA", "marketCap": float("nan"), "fiftyTwoWeekHigh": float("nan")}],
     }
     monkeypatch.setattr(
-        "openmarkets.repositories.screener.yf.screen",
+        "openmarkets.providers.yahoo.repositories.screener.yf.screen",
         lambda query, count=None, offset=None, session=None: fake_response,
     )
 
@@ -66,7 +66,7 @@ def test_screen_forwards_count_and_offset(screener_repository, monkeypatch):
         captured["offset"] = offset
         return {"total": 0, "quotes": []}
 
-    monkeypatch.setattr("openmarkets.repositories.screener.yf.screen", fake_screen)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.screener.yf.screen", fake_screen)
 
     screener_repository.screen("most_actives", count=10, offset=20)
 
@@ -115,7 +115,7 @@ def test_screen_rejects_negative_offset(screener_repository):
 )
 def test_screen_rejects_malformed_responses(screener_repository, monkeypatch, payload):
     monkeypatch.setattr(
-        "openmarkets.repositories.screener.yf.screen",
+        "openmarkets.providers.yahoo.repositories.screener.yf.screen",
         lambda *args, **kwargs: payload,
     )
     with pytest.raises(ProviderContractError, match="screener ScreenerResult"):

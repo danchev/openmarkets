@@ -4,8 +4,8 @@ This service had zero coverage at the service layer before this file - only
 its repository was tested, and only with mocked yfinance.
 """
 
+from openmarkets.providers.yahoo.services.crypto import CryptoService
 from openmarkets.schemas.crypto import CryptoFastInfo, CryptoHistory, CryptoSentiment
-from openmarkets.services.crypto import CryptoService
 from tests.live.conftest import STABLE_CRYPTO
 
 

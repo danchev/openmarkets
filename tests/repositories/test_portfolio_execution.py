@@ -8,8 +8,8 @@ import pandas as pd
 
 from openmarkets.core.quant import compute_correlation_and_covariance
 from openmarkets.core.runtime import ProviderRuntime
-from openmarkets.repositories.history import YahooHistoryRepository
-from openmarkets.repositories.portfolio import QuantPortfolioRepository
+from openmarkets.providers.yahoo.repositories.history import YahooHistoryRepository
+from openmarkets.providers.yahoo.repositories.portfolio import QuantPortfolioRepository
 
 
 def test_another_yahoo_request_can_finish_during_local_portfolio_computation(monkeypatch):
@@ -25,7 +25,9 @@ def test_another_yahoo_request_can_finish_during_local_portfolio_computation(mon
         assert release.wait(timeout=5)
         return compute_correlation_and_covariance(*args, **kwargs)
 
-    monkeypatch.setattr("openmarkets.repositories.portfolio.compute_correlation_and_covariance", calculate)
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.portfolio.compute_correlation_and_covariance", calculate
+    )
     history_call = Mock(return_value=pd.DataFrame({"Close": prices.AAPL}, index=index))
     monkeypatch.setattr("yfinance.Ticker", Mock(return_value=Mock(history=history_call)))
     runtime = ProviderRuntime(timeout=1, session=Mock())

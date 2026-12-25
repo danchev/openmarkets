@@ -2,8 +2,8 @@
 
 from unittest.mock import Mock
 
+from openmarkets.providers.wsj.services.forex import ForexService
 from openmarkets.schemas.forex import ForexHistory, ForexQuote
-from openmarkets.services.forex import ForexService
 
 
 def test_forex_service_get_quote():

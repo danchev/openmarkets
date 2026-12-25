@@ -2,8 +2,9 @@
 
 from unittest.mock import Mock
 
+from openmarkets.providers.greenmarkets.service import FertilizerService
+from openmarkets.providers.wsj.services.commodities import CommoditiesService
 from openmarkets.schemas.commodities import CommodityHistory, CommodityQuote
-from openmarkets.services.commodities import CommoditiesService
 
 
 def test_commodities_service_delegation():
@@ -30,7 +31,7 @@ def test_commodities_service_delegation():
     repo_mock.get_softs_quotes.return_value = []
     repo_mock.get_fertilizer_index.return_value = None
 
-    service = CommoditiesService(repository=repo_mock, fertilizer_repository=repo_mock)
+    service = CommoditiesService(repository=repo_mock)
 
     quote = service.get_commodity_quote("CRUDE_OIL")
     assert quote.price == 75.50
@@ -43,4 +44,4 @@ def test_commodities_service_delegation():
     assert service.get_agriculture_prices() == []
     assert service.get_livestock_prices() == []
     assert service.get_softs_prices() == []
-    assert service.get_fertilizer_price_index() is None
+    assert FertilizerService(repository=repo_mock).get_fertilizer_price_index() is None

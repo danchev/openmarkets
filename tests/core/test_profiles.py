@@ -7,17 +7,13 @@ from unittest.mock import Mock
 import pytest
 from mcp import Client
 
+from openmarkets.core.catalog import resolve_catalog
 from openmarkets.core.config import Settings
 from openmarkets.core.mcpserver import create_mcp, export_schema
-from openmarkets.core.profiles import (
-    MODULES,
-    PROFILES,
-    TOOL_CAPABILITIES,
-    ProfileSpec,
-    ToolCapability,
-    load_service,
-    select_surface,
-)
+from openmarkets.core.profiles import CURATED_PROFILES, ProfileSpec, profile_catalog
+from openmarkets.core.registry import ServiceContribution, get_registry, load_target
+
+MODULES = get_registry().modules
 
 CONTRACT = json.loads((Path(__file__).parents[1] / "fixtures/tool_profiles.json").read_text())
 PROVIDER_TOOLS = json.loads((Path(__file__).parents[1] / "fixtures/tool_providers.json").read_text())
@@ -27,6 +23,14 @@ CAPABILITIES = {
     for name in names
 }
 ALIASES = {"minimal": "overview", "equities": "research", "quant": "portfolio"}
+
+
+def module_tools(module):
+    return {
+        name
+        for service in get_registry().module_services(module)
+        for name in load_target(service.contribution.target)().tool_names()
+    }
 
 
 def schema_for(profile):
@@ -47,12 +51,12 @@ def test_workflow_tool_sets_match_independent_contract(profile):
 
 @pytest.mark.parametrize("module", list(MODULES))
 def test_module_profiles_publish_complete_specialist_surfaces(module):
-    assert {tool["name"] for tool in schema_for(module)} == set(load_service(module)().tool_names())
+    assert {tool["name"] for tool in schema_for(module)} == module_tools(module)
 
 
 def test_full_profile_retains_every_tool():
     assert {tool["name"] for tool in schema_for("full")} == set(CAPABILITIES)
-    assert set(PROFILES) == set(MODULES) | set(CONTRACT) | set(ALIASES) | {"full"}
+    assert set(profile_catalog()) == set(MODULES) | set(CONTRACT) | set(ALIASES) | {"full"}
 
 
 @pytest.mark.parametrize("profile", list(CONTRACT))
@@ -74,7 +78,7 @@ def test_explicit_modules_replace_workflow_allowlists():
     server = create_mcp(Settings(profile="overview", modules=" stock,stock ", providers="yahoo"))
     try:
         names = {tool["name"] for tool in export_schema(server)}
-        assert names == {name for name in load_service("stock")().tool_names() if "yahoo" in CAPABILITIES[name]}
+        assert names == {name for name in module_tools("stock") if "yahoo" in CAPABILITIES[name]}
         assert "get_info" in names
     finally:
         server.close()
@@ -90,12 +94,13 @@ async def test_overview_dispatch_excludes_full_detail_and_specialist_tools():
             assert result.is_error
 
 
-def test_workflow_preflight_checks_only_the_selected_tools_providers(monkeypatch):
+def test_dependency_preflight_checks_exactly_the_named_providers(monkeypatch):
     checked = Mock()
-    monkeypatch.setattr("openmarkets.core.mcpserver.require_providers", checked)
+    monkeypatch.setattr("openmarkets.core.catalog.require_providers", checked)
     server = create_mcp(Settings(profile="overview", providers="wsj"))
     try:
-        checked.assert_called_once_with({"wsj"})
+        # Settings validation and server creation resolve the same selection.
+        assert [call.args[0] for call in checked.call_args_list] == [{"wsj"}, {"wsj"}]
         assert {tool["name"] for tool in export_schema(server)} == {
             "get_history",
             "get_global_indices",
@@ -105,32 +110,41 @@ def test_workflow_preflight_checks_only_the_selected_tools_providers(monkeypatch
         server.close()
 
 
-def test_unknown_profile_tools_fail_before_any_publication(monkeypatch):
+def test_unknown_profile_tools_fail_during_configuration(monkeypatch):
     invalid = ProfileSpec({"stock": frozenset({"get_fast_info", "typo"})})
-    monkeypatch.setattr("openmarkets.core.profiles.PROFILES", {**PROFILES, "overview": invalid})
-    register = Mock()
-    monkeypatch.setattr("openmarkets.services.stock.StockService.register_tool_methods", register)
-    with pytest.raises(RuntimeError, match="registration failed") as caught:
-        create_mcp(Settings(profile="overview"))
-    assert "typo" in str(caught.value.__cause__)
-    register.assert_not_called()
+    monkeypatch.setattr("openmarkets.core.profiles.CURATED_PROFILES", {**CURATED_PROFILES, "overview": invalid})
+    with pytest.raises(ValueError, match="Unknown tool in stock: typo"):
+        Settings(profile="overview")
+    misplaced = ProfileSpec({"markets": frozenset({"get_history"})})
+    monkeypatch.setattr("openmarkets.core.profiles.CURATED_PROFILES", {**CURATED_PROFILES, "overview": misplaced})
+    with pytest.raises(ValueError, match="get_history belongs to stock, not markets"):
+        Settings(profile="overview")
 
 
 def test_catalogs_and_nested_configuration_cannot_be_mutated():
+    registry = get_registry()
     with pytest.raises(TypeError):
-        MODULES["stock"] = MODULES["crypto"]
+        registry.providers["yahoo"] = registry.providers["wsj"]  # pyright: ignore[reportIndexIssue]
+    with pytest.raises(AttributeError):
+        registry.providers["yahoo"].name = "other"
     with pytest.raises(TypeError):
-        TOOL_CAPABILITIES["get_history"] = ToolCapability("stock", ("wsj",))
+        CURATED_PROFILES["overview"].tools["stock"] = None  # pyright: ignore[reportIndexIssue]
     with pytest.raises(TypeError):
-        PROFILES["overview"].tools["stock"] = None
+        CURATED_PROFILES["overview"] = ProfileSpec({"stock": None})  # pyright: ignore[reportIndexIssue]
     with pytest.raises(TypeError):
-        PROFILES["overview"] = ProfileSpec({"stock": None})
-    with pytest.raises(ValueError, match="Unknown profile modules"):
-        ProfileSpec({"typo": None})
+        profile_catalog()["full"] = ProfileSpec({"stock": None})  # pyright: ignore[reportIndexIssue]
+
+
+def test_profiles_naming_unregistered_modules_fail_during_configuration(monkeypatch):
+    monkeypatch.setattr(
+        "openmarkets.core.profiles.CURATED_PROFILES", {**CURATED_PROFILES, "overview": ProfileSpec({"typo": None})}
+    )
+    with pytest.raises(ValueError, match="Unknown profile modules: typo"):
+        Settings(profile="overview")
 
 
 def test_full_selection_follows_the_module_catalog():
-    assert tuple(item.name for item in select_surface("full")) == tuple(MODULES)
+    assert resolve_catalog("full").modules == tuple(MODULES)
 
 
 @pytest.mark.parametrize(
@@ -157,11 +171,17 @@ def test_workflow_catalog_sizes_stay_within_reviewed_budgets(profile, input_budg
 
 
 def test_unknown_provider_override_is_rejected_before_publication(monkeypatch):
-    monkeypatch.setattr(
-        "openmarkets.core.mcpserver.TOOL_CAPABILITIES", {**TOOL_CAPABILITIES, "typo": ToolCapability("stock", ("wsj",))}
+    from openmarkets.core.registry import CORE_SERVICES, Registry
+
+    history = next(service for service in CORE_SERVICES if service.module == "stock")
+    drifted = ServiceContribution(history.module, history.target, tools=(*history.tools, "typo"), port=history.port)
+    registry = Registry(
+        get_registry().providers.values(),
+        core_services=[drifted if service is history else service for service in CORE_SERVICES],
     )
+    monkeypatch.setattr("openmarkets.core.mcpserver.get_registry", lambda: registry)
     register = Mock()
-    monkeypatch.setattr("openmarkets.services.stock.StockService.register_tool_methods", register)
+    monkeypatch.setattr("openmarkets.providers.yahoo.services.stock.StockService.register_tool_methods", register)
     with pytest.raises(RuntimeError, match="registration failed") as caught:
         create_mcp(Settings(profile="stock"))
     assert "typo" in str(caught.value.__cause__)
@@ -173,3 +193,30 @@ async def test_default_dispatch_preserves_the_full_catalog():
     server = create_mcp(Settings())
     async with Client(server) as client:
         assert {tool.name for tool in (await client.list_tools()).tools} == set(CAPABILITIES)
+
+
+def test_providers_skipped_for_missing_dependencies_are_reported(monkeypatch, caplog):
+    from importlib.util import find_spec
+
+    monkeypatch.setattr(
+        "openmarkets.core.dependencies.find_spec", lambda name: None if name == "yfinance" else find_spec(name)
+    )
+    missing = "Missing provider dependencies (yahoo: yfinance). Install with: pip install openmarkets."
+    with caplog.at_level("WARNING", logger="openmarkets.core.mcpserver"):
+        create_mcp(Settings()).close()
+    (record,) = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert missing in record.getMessage()
+    with pytest.raises(ValueError, match="no tools in common") as error:
+        Settings(profile="portfolio")
+    assert missing in str(error.value)
+    # An operator who named the providers chose to leave the others out.
+    caplog.clear()
+    with caplog.at_level("WARNING", logger="openmarkets.core.mcpserver"):
+        create_mcp(Settings(providers="sec,fred")).close()
+    assert not caplog.records
+
+
+def test_a_complete_installation_reports_no_skipped_provider(caplog):
+    with caplog.at_level("WARNING", logger="openmarkets.core.mcpserver"):
+        create_mcp(Settings()).close()
+    assert not caplog.records

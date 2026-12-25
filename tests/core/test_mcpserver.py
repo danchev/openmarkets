@@ -7,22 +7,26 @@ from mcp import Client
 
 import openmarkets
 import openmarkets.core.mcpserver as mcpserver
-from openmarkets.core.profiles import MODULES, load_service
+import openmarkets.services
+from openmarkets.core.registry import get_registry, load_target
 from openmarkets.core.runtime import ProviderRuntime
 
 _SERVICE_NAMES = [
     "AnalysisService",
     "CommoditiesService",
     "CryptoService",
+    "FertilizerService",
     "FinancialsService",
     "FixedIncomeService",
     "ForexService",
     "FundsService",
     "HoldingsService",
     "MacroeconomicsService",
+    "MarketIndexService",
     "MarketsService",
     "OptionsService",
     "PortfolioService",
+    "PriceHistoryService",
     "ScreenerService",
     "SECService",
     "SectorIndustryService",
@@ -47,7 +51,7 @@ def _stub_all_services(monkeypatch, *, failing: str | None = None) -> None:
     for name in _SERVICE_NAMES:
         side_effect = Exception("fail") if name == failing else None
         monkeypatch.setattr(
-            next(load_service(key) for key, spec in MODULES.items() if spec.service_class == name),
+            getattr(openmarkets.services, name),
             "register_tool_methods",
             mock.Mock(side_effect=side_effect),
         )
@@ -277,7 +281,10 @@ def test_readme_tool_catalog_matches_published_surface():
         )
         for match in sections
     }
-    published = {service.__name__: set(service().tool_names()) for service in (load_service(name) for name in MODULES)}
+    published = {
+        service.__name__: set(service().tool_names())
+        for service in (load_target(item.contribution.target) for item in get_registry().services)
+    }
 
     assert set(documented) == set(published)
     for service_class, tool_names in published.items():

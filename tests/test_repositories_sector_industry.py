@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError
-from openmarkets.repositories.sector_industry import YFinanceSectorIndustryRepository
+from openmarkets.providers.yahoo.repositories.sector_industry import YFinanceSectorIndustryRepository
 from openmarkets.schemas.sector_industry import SECTOR_INDUSTRY_MAPPING
 
 
@@ -14,7 +14,9 @@ def test_get_sector_overview_for_ticker_missing_sector(monkeypatch):
     class FakeTicker:
         info = {}
 
-    monkeypatch.setattr("openmarkets.repositories.sector_industry.yf.Ticker", lambda ticker, session=None: FakeTicker())
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Ticker", lambda ticker, session=None: FakeTicker()
+    )
 
     with pytest.raises(DataUnavailableError):
         repo.get_sector_overview_for_ticker("FOO")
@@ -34,7 +36,7 @@ def test_get_sector_overview(monkeypatch):
     }
 
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Sector",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector",
         lambda sector, session=None, region=None: SimpleNamespace(overview=fake_overview),
     )
 
@@ -47,7 +49,7 @@ def test_get_sector_top_companies_none(monkeypatch):
     repo = YFinanceSectorIndustryRepository()
 
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Sector",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector",
         lambda sector, session=None, region=None: SimpleNamespace(top_companies=None),
     )
 
@@ -62,7 +64,7 @@ def test_get_sector_top_companies_from_df(monkeypatch):
     df = pd.DataFrame([row]).set_index("symbol")
 
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Sector",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector",
         lambda sector, session=None, region=None: SimpleNamespace(top_companies=df),
     )
 
@@ -77,7 +79,9 @@ def test_get_sector_top_companies_for_ticker_missing(monkeypatch):
     class FakeTicker:
         info = {}
 
-    monkeypatch.setattr("openmarkets.repositories.sector_industry.yf.Ticker", lambda ticker, session=None: FakeTicker())
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Ticker", lambda ticker, session=None: FakeTicker()
+    )
 
     with pytest.raises(DataUnavailableError):
         repo.get_sector_top_companies_for_ticker("FOO")
@@ -87,7 +91,7 @@ def test_get_sector_top_etfs_and_mutuals(monkeypatch):
     repo = YFinanceSectorIndustryRepository()
 
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Sector",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector",
         lambda sector, session=None, region=None: SimpleNamespace(
             top_etfs={"ETF1": "E1"}, top_mutual_funds={"MF1": "M1"}
         ),
@@ -120,7 +124,7 @@ def test_get_sector_research_reports(monkeypatch):
     repo = YFinanceSectorIndustryRepository()
 
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Sector",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector",
         lambda sector, session=None, region=None: SimpleNamespace(research_reports=[]),
     )
 
@@ -128,7 +132,7 @@ def test_get_sector_research_reports(monkeypatch):
 
     # With reports
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Sector",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Sector",
         lambda sector, session=None, region=None: SimpleNamespace(
             research_reports=[{"id": "r1", "headHtml": "h", "provider": "p", "reportTitle": "t", "reportType": "t"}]
         ),
@@ -143,7 +147,7 @@ def test_get_industry_top_companies_and_variants(monkeypatch):
 
     # None data returns empty
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Industry",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Industry",
         lambda industry, session=None, region=None: SimpleNamespace(
             top_companies=None, top_growth_companies=None, top_performing_companies=None
         ),
@@ -168,7 +172,7 @@ def test_get_industry_top_companies_and_variants(monkeypatch):
     df = pd.DataFrame([row]).set_index("symbol")
 
     monkeypatch.setattr(
-        "openmarkets.repositories.sector_industry.yf.Industry",
+        "openmarkets.providers.yahoo.repositories.sector_industry.yf.Industry",
         lambda industry, session=None, region=None: SimpleNamespace(
             top_companies=df,
             top_growth_companies=df,

@@ -5,7 +5,8 @@ from unittest.mock import patch
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError
-from openmarkets.repositories.markets import WSJMarketsRepository, YFinanceMarketsRepository
+from openmarkets.providers.wsj.repositories.markets import WSJMarketsRepository
+from openmarkets.providers.yahoo.repositories.markets import YFinanceMarketsRepository
 from openmarkets.schemas.markets import GlobalIndexQuote, GlobalMarketSnapshot
 
 
@@ -30,7 +31,7 @@ def test_wsj_get_global_indices():
         "Series": [{"DataPoints": [[5000.25]]}],
     }
 
-    with patch("openmarkets.repositories.markets.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.markets.fetch_wsj_timeseries", return_value=mock_raw):
         snapshot = repo.get_global_indices()
         assert isinstance(snapshot, GlobalMarketSnapshot)
         assert len(snapshot.indices) > 0
@@ -47,7 +48,7 @@ def test_wsj_get_volatility_vix():
         "Series": [{"DataPoints": [[15.42]]}],
     }
 
-    with patch("openmarkets.repositories.markets.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.markets.fetch_wsj_timeseries", return_value=mock_raw):
         vix = repo.get_volatility_vix()
         assert isinstance(vix, GlobalIndexQuote)
         assert vix.symbol == "VIX"

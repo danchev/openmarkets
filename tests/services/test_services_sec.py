@@ -2,7 +2,7 @@
 
 from unittest.mock import MagicMock
 
-from openmarkets.services.sec import SECService
+from openmarkets.providers.sec.service import SECService
 
 
 def test_sec_service_delegation():

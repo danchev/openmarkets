@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from openmarkets.repositories.forex import WSJForexRepository
+from openmarkets.providers.wsj.repositories.forex import WSJForexRepository
 from openmarkets.schemas.forex import ForexHistory, ForexQuote
 
 
@@ -20,7 +20,7 @@ def test_get_forex_history():
         ],
     }
 
-    with patch("openmarkets.repositories.forex.fetch_wsj_timeseries", return_value=mock_raw):
+    with patch("openmarkets.providers.wsj.repositories.forex.fetch_wsj_timeseries", return_value=mock_raw):
         history = repo.get_forex_history("EURUSD")
         assert isinstance(history, ForexHistory)
         assert history.pair == "EURUSD"

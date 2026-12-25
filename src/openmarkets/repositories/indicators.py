@@ -29,7 +29,7 @@ class TechnicalIndicatorRepository(ProviderAdapter):
 
     def __init__(
         self,
-        session: Session | None = None,
+        session: "Session | None" = None,
         *,
         runtime: ProviderRuntime | None = None,
         history_reader: HistoryReader | None = None,

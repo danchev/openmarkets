@@ -2,8 +2,8 @@
 
 from unittest.mock import Mock
 
+from openmarkets.providers.wsj.services.fixed_income import FixedIncomeService
 from openmarkets.schemas.fixed_income import FixedIncomeHistory, TreasuryYieldCurve
-from openmarkets.services.fixed_income import FixedIncomeService
 
 
 def test_fixed_income_service_delegation():

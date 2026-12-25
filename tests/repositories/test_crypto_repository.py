@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import APIError, DataUnavailableError
-from openmarkets.repositories.crypto import YFinanceCryptoRepository
+from openmarkets.providers.yahoo.repositories.crypto import YFinanceCryptoRepository
 from openmarkets.schemas.crypto import CryptoFastInfo, CryptoHistory
 
 

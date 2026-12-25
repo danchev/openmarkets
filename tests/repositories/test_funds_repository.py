@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import ProviderContractError
-from openmarkets.repositories.funds import YFinanceFundsRepository
+from openmarkets.providers.yahoo.repositories.funds import YFinanceFundsRepository
 
 
 @pytest.mark.parametrize(
@@ -24,7 +24,7 @@ def test_unknown_fund_payloads_do_not_fabricate_successful_empty_models(monkeypa
     payload = {"provider_changed_field": 123}
     funds = SimpleNamespace(**{attribute: payload})
     ticker = SimpleNamespace(info=payload, get_funds_data=lambda: funds)
-    monkeypatch.setattr("openmarkets.repositories.funds.yf.Ticker", lambda *a, **kw: ticker)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.funds.yf.Ticker", lambda *a, **kw: ticker)
     with pytest.raises(ProviderContractError):
         getattr(YFinanceFundsRepository(), method)("SPY")
 
@@ -39,7 +39,7 @@ def test_unknown_fund_payloads_do_not_fabricate_successful_empty_models(monkeypa
 )
 def test_a_fund_identifier_alone_is_not_an_operations_summary(monkeypatch, payload):
     ticker = SimpleNamespace(get_funds_data=lambda: SimpleNamespace(fund_operations=payload))
-    monkeypatch.setattr("openmarkets.repositories.funds.yf.Ticker", lambda *a, **kw: ticker)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.funds.yf.Ticker", lambda *a, **kw: ticker)
     with pytest.raises(ProviderContractError, match="no recognized operation metrics"):
         YFinanceFundsRepository().get_fund_operations("SPY")
 
@@ -49,7 +49,7 @@ def test_fund_operations_preserve_reported_nulls_and_zeros(monkeypatch, value):
     ticker = SimpleNamespace(
         get_funds_data=lambda: SimpleNamespace(fund_operations={"index": "SPY", "Annual Report Expense Ratio": value})
     )
-    monkeypatch.setattr("openmarkets.repositories.funds.yf.Ticker", lambda *a, **kw: ticker)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.funds.yf.Ticker", lambda *a, **kw: ticker)
     result = YFinanceFundsRepository().get_fund_operations("SPY")
     assert result is not None
     assert result.index == "SPY"

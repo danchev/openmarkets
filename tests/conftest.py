@@ -1,11 +1,23 @@
 """Shared fixtures for root-level legacy tests."""
 
+import os
 from types import SimpleNamespace
 from typing import Any, Callable
 
 import pytest
 
-from openmarkets.core.http import close_session
+# The suite describes the built-in providers with default settings. Neither the
+# developer's OPENMARKETS_* variables, nor a .env file in the checkout, nor
+# installed third-party plugins may change it; plugin tests opt back in.
+for _name in [name for name in os.environ if name.upper().startswith("OPENMARKETS_")]:
+    del os.environ[_name]
+os.environ["OPENMARKETS_DISABLE_PLUGINS"] = "1"
+
+from openmarkets.core.config import PluginSwitch, Settings  # noqa: E402
+from openmarkets.core.http import close_session  # noqa: E402
+
+for _settings in (Settings, PluginSwitch):
+    _settings.model_config["env_file"] = None
 
 
 @pytest.fixture(scope="session", autouse=True)

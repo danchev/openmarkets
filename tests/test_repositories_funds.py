@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from openmarkets.repositories.funds import YFinanceFundsRepository
+from openmarkets.providers.yahoo.repositories.funds import YFinanceFundsRepository
 from openmarkets.schemas.funds import FundAssetClassHolding, FundSectorWeighting
 
 
@@ -15,7 +15,7 @@ def test_get_fund_info(monkeypatch):
         return SimpleNamespace(info=info_data)
 
     yf_mock = type("YFinance", (), {"Ticker": ticker_factory})
-    monkeypatch.setattr("openmarkets.repositories.funds.yf", yf_mock)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.funds.yf", yf_mock)
 
     repo = YFinanceFundsRepository()
     res = repo.get_fund_info("FND")
@@ -29,14 +29,14 @@ def test_get_fund_sector_weighting_variants(monkeypatch):
 
     # None
     monkeypatch.setattr(
-        "openmarkets.repositories.funds.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.funds.yf.Ticker",
         lambda ticker, session=None: SimpleNamespace(get_funds_data=lambda: None),
     )
     assert repo.get_fund_sector_weighting("F") is None
 
     # missing attribute
     monkeypatch.setattr(
-        "openmarkets.repositories.funds.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.funds.yf.Ticker",
         lambda ticker, session=None: SimpleNamespace(get_funds_data=lambda: SimpleNamespace()),
     )
     assert repo.get_fund_sector_weighting("F") is None
@@ -44,7 +44,7 @@ def test_get_fund_sector_weighting_variants(monkeypatch):
     # present
     sect = {"technology": 0.5, "financial_services": 0.25}
     monkeypatch.setattr(
-        "openmarkets.repositories.funds.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.funds.yf.Ticker",
         lambda ticker, session=None: SimpleNamespace(get_funds_data=lambda: SimpleNamespace(sector_weightings=sect)),
     )
 
@@ -74,7 +74,7 @@ def test_normalize_fund_operations_handles_numpy_and_series_and_to_dict(monkeypa
     # also test that passing an object with to_dict works
     obj = SimpleNamespace(to_dict=lambda: ops)
     monkeypatch.setattr(
-        "openmarkets.repositories.funds.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.funds.yf.Ticker",
         lambda ticker, session=None: SimpleNamespace(get_funds_data=lambda: SimpleNamespace(fund_operations=obj)),
     )
 
@@ -89,7 +89,7 @@ def test_get_fund_overview_and_asset_classes_and_top_holdings_and_bond_equity_ho
 
     # None funds data
     monkeypatch.setattr(
-        "openmarkets.repositories.funds.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.funds.yf.Ticker",
         lambda ticker, session=None: SimpleNamespace(get_funds_data=lambda: None),
     )
     assert repo.get_fund_overview("F") is None
@@ -112,7 +112,7 @@ def test_get_fund_overview_and_asset_classes_and_top_holdings_and_bond_equity_ho
     )
 
     monkeypatch.setattr(
-        "openmarkets.repositories.funds.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.funds.yf.Ticker",
         lambda ticker, session=None: SimpleNamespace(get_funds_data=lambda: fund_data),
     )
 

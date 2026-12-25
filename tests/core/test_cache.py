@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from openmarkets.core.cache import TTLCache, cached, get_global_cache
+from tests.stubs import fast_info
 
 
 def test_ttl_cache_basic():
@@ -151,7 +152,7 @@ def test_nested_cached_calls_do_not_deadlock_on_lock_stripe_collision(monkeypatc
 def test_blocked_cache_miss_does_not_block_an_independent_runtime(monkeypatch):
     import openmarkets.core.cache as cache_module
     from openmarkets.core.runtime import ProviderRuntime
-    from openmarkets.services.stock import StockService
+    from openmarkets.providers.yahoo.services.stock import StockService
 
     # Force the same stripe regardless of the two services' distinct key identities.
     monkeypatch.setattr(cache_module, "hash", lambda key: 0, raising=False)
@@ -160,11 +161,11 @@ def test_blocked_cache_miss_does_not_block_an_independent_runtime(monkeypatch):
     def slow_fetch(ticker):
         entered.set()
         assert release.wait(timeout=5)
-        return {"price": 10}
+        return fast_info(10)
 
     slow_repository, fast_repository = Mock(), Mock()
     slow_repository.get_fast_info.side_effect = slow_fetch
-    fast_repository.get_fast_info.return_value = {"price": 20}
+    fast_repository.get_fast_info.return_value = fast_info(20)
     first, second = ProviderRuntime(), ProviderRuntime()
     try:
         slow = StockService(repository=slow_repository, runtime=first)
@@ -174,15 +175,15 @@ def test_blocked_cache_miss_does_not_block_an_independent_runtime(monkeypatch):
             try:
                 assert entered.wait(timeout=2)
                 independent = executor.submit(fast.get_fast_info, "AAPL")
-                assert independent.result(timeout=2) == {"price": 20}
+                assert independent.result(timeout=2) == fast_info(20)
                 assert not pending.done()
                 assert len(first.cache) == 0
                 assert len(second.cache) == 1
             finally:
                 release.set()
-            assert pending.result(timeout=2) == {"price": 10}
-        assert slow.get_fast_info("AAPL") == {"price": 10}
-        assert fast.get_fast_info("AAPL") == {"price": 20}
+            assert pending.result(timeout=2) == fast_info(10)
+        assert slow.get_fast_info("AAPL") == fast_info(10)
+        assert fast.get_fast_info("AAPL") == fast_info(20)
         slow_repository.get_fast_info.assert_called_once()
         fast_repository.get_fast_info.assert_called_once()
     finally:
@@ -211,3 +212,65 @@ def test_none_results_remain_uncached():
     assert cache.get_or_compute("key", compute) is None
     assert compute.call_count == 2
     assert len(cache) == 0
+
+
+async def _coroutine():
+    return 1
+
+
+def _generator():
+    yield 1
+
+
+async def _async_generator():
+    yield 1
+
+
+@pytest.mark.parametrize("function", [_coroutine, _generator, _async_generator])
+def test_only_plain_functions_can_be_cached(function):
+    """The decorator refuses at definition; a cached coroutine would fail on every call."""
+    from openmarkets.core.cache import cached
+    from openmarkets.services.adapter import service_cached
+
+    for decorator in (cached(ttl=60), service_cached(ttl=60)):
+        with pytest.raises(TypeError, match="only plain functions can be cached"):
+            decorator(function)
+
+
+def test_nan_is_cached_only_where_the_client_accepts_null():
+    from openmarkets.services.adapter import _publishable
+
+    def required() -> dict[str, float]: ...  # pyright: ignore[reportReturnType]
+
+    def optional() -> list[dict[str, float | None]]: ...  # pyright: ignore[reportReturnType]
+
+    assert _publishable(required)({"price": 1.0})
+    assert not _publishable(required)({"price": float("nan")})
+    assert not _publishable(required)({"price": float("inf")})
+    assert _publishable(optional)([{"price": float("nan")}])
+
+
+def test_only_a_result_that_satisfies_its_declared_model_is_cached():
+    from pydantic import BaseModel, Field
+
+    from openmarkets.services.adapter import _publishable
+
+    class Quote(BaseModel):
+        price: float = Field(..., ge=0, alias="lastPrice")
+        currency: str
+
+    def quote() -> Quote: ...  # pyright: ignore[reportReturnType]
+
+    publishable = _publishable(quote)
+    good = Quote(lastPrice=5.0, currency="USD")
+    assert publishable(good)
+    assert not publishable(good.model_copy(update={"price": -5.0}))
+    assert not publishable(good.model_copy(update={"price": "5.0"}))
+    assert not publishable(Quote.model_construct(price=5.0))
+
+
+def test_a_result_that_may_not_be_cached_is_returned_and_computed_again():
+    cache = TTLCache()
+    compute = Mock(side_effect=["bad", "good", "unused"])
+    results = [cache.get_or_compute("key", compute, cacheable=lambda value: value == "good") for _ in range(3)]
+    assert results == ["bad", "good", "good"]

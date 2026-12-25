@@ -16,11 +16,11 @@ import pytest
         (
             ["pandas", "numpy", "yfinance"],
             """
-from openmarkets.repositories.history import WSJHistoryRepository
-from openmarkets.repositories.markets import WSJMarketsRepository
+from openmarkets.providers.wsj.repositories.history import WSJHistoryRepository
+from openmarkets.providers.wsj.repositories.markets import WSJMarketsRepository
 from openmarkets.repositories.indicators import TechnicalIndicatorRepository
-from openmarkets.repositories.sec import SECEDGARRepository
-from openmarkets.repositories.macroeconomics import FREDMacroeconomicsRepository
+from openmarkets.providers.sec.repository import SECEDGARRepository
+from openmarkets.providers.fred.repository import FREDMacroeconomicsRepository
 for adapter in (
     WSJHistoryRepository, WSJMarketsRepository, TechnicalIndicatorRepository,
     SECEDGARRepository, FREDMacroeconomicsRepository,
@@ -52,7 +52,7 @@ def test_yahoo_rate_limit_remains_a_temporary_provider_failure():
     from yfinance.exceptions import YFRateLimitError
 
     from openmarkets.core.exceptions import ProviderUnavailableError
-    from openmarkets.core.provider import yahoo_operation
+    from openmarkets.providers.yahoo.operation import yahoo_operation
 
     @yahoo_operation
     def rate_limited():

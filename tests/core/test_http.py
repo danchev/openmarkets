@@ -68,8 +68,8 @@ def test_services_share_the_session_but_honour_injection():
     """Services default to the shared session; an explicit one wins."""
     http.close_session()
 
-    from openmarkets.services.crypto import CryptoService
-    from openmarkets.services.stock import StockService
+    from openmarkets.providers.yahoo.services.crypto import CryptoService
+    from openmarkets.providers.yahoo.services.stock import StockService
 
     assert StockService().session is CryptoService().session
 

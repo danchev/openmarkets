@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from openmarkets.core.exceptions import ProviderContractError
-from openmarkets.core.wsj import (
+from openmarkets.providers.wsj.client import (
     _build_wsj_headers,
     decode_wsj_series,
     fetch_wsj_timeseries,
@@ -95,7 +95,7 @@ def test_fetch_wsj_timeseries_rejects_empty_request_fields(key, step, timeframe)
 
 
 def test_normalize_wsj_timeframe():
-    from openmarkets.core.wsj import normalize_wsj_timeframe
+    from openmarkets.providers.wsj.client import normalize_wsj_timeframe
 
     assert normalize_wsj_timeframe("1y") == "P1Y"
     assert normalize_wsj_timeframe("1mo") == "P1M"

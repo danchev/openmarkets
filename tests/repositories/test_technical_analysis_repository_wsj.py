@@ -31,7 +31,7 @@ def price_sources(monkeypatch):
             ],
         }
     )
-    monkeypatch.setattr("openmarkets.repositories.history.fetch_wsj_timeseries", fetch)
+    monkeypatch.setattr("openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries", fetch)
     return ticker, fetch
 
 

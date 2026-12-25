@@ -10,15 +10,15 @@ import pytest
 from openmarkets.core.config import Settings
 from openmarkets.core.exceptions import ProviderContractError, ProviderUnavailableError
 from openmarkets.core.quant import compute_portfolio_returns
-from openmarkets.core.wsj import decode_wsj_bars, decode_wsj_series
-from openmarkets.repositories.analysis import YFinanceAnalysisRepository
-from openmarkets.repositories.commodities import WSJCommoditiesRepository
-from openmarkets.repositories.forex import WSJForexRepository
-from openmarkets.repositories.portfolio import QuantPortfolioRepository
-from openmarkets.repositories.sec import SECEDGARRepository
-from openmarkets.repositories.stock import YFinanceStockRepository
+from openmarkets.providers.sec.repository import SECEDGARRepository
+from openmarkets.providers.wsj.client import decode_wsj_bars, decode_wsj_series
+from openmarkets.providers.wsj.repositories.commodities import WSJCommoditiesRepository
+from openmarkets.providers.wsj.repositories.forex import WSJForexRepository
+from openmarkets.providers.yahoo.repositories.analysis import YFinanceAnalysisRepository
+from openmarkets.providers.yahoo.repositories.portfolio import QuantPortfolioRepository
+from openmarkets.providers.yahoo.repositories.stock import YFinanceStockRepository
+from openmarkets.providers.yahoo.services.crypto import CryptoService
 from openmarkets.schemas.financials import FinancialCalendar
-from openmarkets.services.crypto import CryptoService
 
 
 def test_nullable_calendar_accepts_explicit_provider_null():
@@ -33,7 +33,8 @@ def test_recommendation_changes_preserve_date_and_rating_meaning(monkeypatch):
         index=pd.DatetimeIndex(["2024-01-02"], name="GradeDate"),
     )
     monkeypatch.setattr(
-        "openmarkets.repositories.analysis.yf.Ticker", lambda *a, **kw: SimpleNamespace(upgrades_downgrades=frame)
+        "openmarkets.providers.yahoo.repositories.analysis.yf.Ticker",
+        lambda *a, **kw: SimpleNamespace(upgrades_downgrades=frame),
     )
     change = YFinanceAnalysisRepository().get_recommendation_changes("AAPL")[0]
     assert change.date == pd.Timestamp("2024-01-02")
@@ -49,18 +50,18 @@ def test_recommendation_changes_preserve_date_and_rating_meaning(monkeypatch):
 )
 def test_missing_close_is_never_replaced_with_open(monkeypatch, module, operation):
     raw = {"TimeInfo": {"Ticks": [1700000000000]}, "Series": [{"DataPoints": [[100, 110, 90, None]]}]}
-    monkeypatch.setattr(f"openmarkets.repositories.{module}.fetch_wsj_timeseries", lambda **kw: raw)
+    monkeypatch.setattr(f"openmarkets.providers.wsj.repositories.{module}.fetch_wsj_timeseries", lambda **kw: raw)
     assert operation().data_points == []
 
 
 def test_sec_fallback_does_not_hide_provider_outage(monkeypatch):
-    monkeypatch.setattr("openmarkets.repositories.sec.resolve_cik", lambda *a, **kw: ("0000320193", "Apple"))
-    monkeypatch.setattr("openmarkets.repositories.sec.fetch_sec_company_facts", lambda *a, **kw: {"facts": {}})
+    monkeypatch.setattr("openmarkets.providers.sec.repository.resolve_cik", lambda *a, **kw: ("0000320193", "Apple"))
+    monkeypatch.setattr("openmarkets.providers.sec.repository.fetch_sec_company_facts", lambda *a, **kw: {"facts": {}})
 
     def offline(*args, **kwargs):
         raise ConnectionError("provider offline")
 
-    monkeypatch.setattr("openmarkets.repositories.sec.fetch_sec_concept", offline)
+    monkeypatch.setattr("openmarkets.providers.sec.repository.fetch_sec_concept", offline)
     with pytest.raises(ProviderUnavailableError, match="provider offline"):
         SECEDGARRepository().get_xbrl_concept_timeseries("AAPL")
 
@@ -73,7 +74,7 @@ def test_malformed_fast_info_is_not_an_invalid_symbol(monkeypatch):
 
 def test_crypto_watchlist_uses_injected_session(monkeypatch):
     seen = []
-    from openmarkets.repositories.crypto import YFinanceCryptoRepository
+    from openmarkets.providers.yahoo.repositories.crypto import YFinanceCryptoRepository
 
     session = Mock()
     repository = YFinanceCryptoRepository(session=session)
@@ -89,7 +90,8 @@ def test_price_acquisition_preserves_numerical_cleaning_policy(monkeypatch):
         index=pd.date_range("2024-01-01", periods=4),
     )
     monkeypatch.setattr(
-        "openmarkets.repositories.portfolio.yf.download", lambda *a, **kw: pd.concat({"Close": prices}, axis=1)
+        "openmarkets.providers.yahoo.repositories.portfolio.yf.download",
+        lambda *a, **kw: pd.concat({"Close": prices}, axis=1),
     )
     acquired = QuantPortfolioRepository()._fetch_price_history(["A", "B"])
     pd.testing.assert_series_equal(compute_portfolio_returns(acquired)[0], compute_portfolio_returns(prices)[0])
@@ -134,7 +136,7 @@ def test_public_constraints_reach_mcp_schema():
 
 
 def test_yield_curve_does_not_compare_different_dates(monkeypatch):
-    from openmarkets.repositories.fixed_income import WSJFixedIncomeRepository
+    from openmarkets.providers.wsj.repositories.fixed_income import WSJFixedIncomeRepository
     from openmarkets.schemas.fixed_income import FixedIncomeHistory, TreasuryYieldPoint
 
     repository = WSJFixedIncomeRepository()
@@ -157,13 +159,13 @@ def test_yield_curve_does_not_compare_different_dates(monkeypatch):
 
 
 def test_xbrl_latest_prefers_newer_filing_and_preserves_duration(monkeypatch):
-    monkeypatch.setattr("openmarkets.repositories.sec.resolve_cik", lambda *a, **kw: ("0000320193", "Apple"))
+    monkeypatch.setattr("openmarkets.providers.sec.repository.resolve_cik", lambda *a, **kw: ("0000320193", "Apple"))
     units = [
         {"start": "2023-01-01", "end": "2023-12-31", "val": 10, "filed": "2024-02-01"},
         {"start": "2023-01-01", "end": "2023-12-31", "val": 11, "filed": "2024-03-01"},
     ]
     monkeypatch.setattr(
-        "openmarkets.repositories.sec.fetch_sec_company_facts",
+        "openmarkets.providers.sec.repository.fetch_sec_company_facts",
         lambda *a, **kw: {"facts": {"us-gaap": {"Revenues": {"units": {"USD": units}}}}},
     )
     result = SECEDGARRepository().get_xbrl_concept_timeseries("AAPL")
@@ -221,7 +223,7 @@ def test_public_support_levels_report_missing_nearest_values(monkeypatch):
 
 
 def test_malformed_fred_observation_is_not_silently_omitted():
-    from openmarkets.core.fred import fetch_fred_timeseries
+    from openmarkets.providers.fred.client import fetch_fred_timeseries
 
     session = Mock()
     session.get.return_value = SimpleNamespace(status_code=200, text="observation_date,CPIAUCSL\n2024-01-01,nan\n")

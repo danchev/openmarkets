@@ -8,7 +8,7 @@ the repository layer already covers each tool's own logic.
 
 from unittest import mock
 
-from openmarkets.services.sector_industry import SectorIndustryService
+from openmarkets.providers.yahoo.services.sector_industry import SectorIndustryService
 
 
 def _service_with_spy() -> tuple[SectorIndustryService, mock.Mock]:

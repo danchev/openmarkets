@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from openmarkets.core.runtime import ProviderRuntime
-from openmarkets.repositories.history import YahooHistoryRepository
+from openmarkets.providers.yahoo.repositories.history import YahooHistoryRepository
+from openmarkets.providers.yahoo.services.stock import StockService
 from openmarkets.schemas.stock import (
     CorporateActions,
     CuratedStockInfo,
@@ -28,7 +29,7 @@ from openmarkets.schemas.stock import (
     StockSplit,
     ValuationMeasuresEntry,
 )
-from openmarkets.services.stock import StockService
+from openmarkets.services.history import PriceHistoryService
 from tests.live.conftest import STABLE_TICKER
 
 
@@ -56,7 +57,7 @@ def test_get_curated_info_against_real_api():
 
 
 def test_get_history_against_real_api():
-    result = StockService().get_history(STABLE_TICKER, period="5d", interval="1d")
+    result = PriceHistoryService().get_history(STABLE_TICKER, period="5d", interval="1d")
 
     assert result.source == "yahoo"
     assert len(result.data_points) > 0
@@ -202,7 +203,7 @@ def test_wsj_history_source_live():
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors("WSJ Stock History"):
-        svc = StockService()
+        svc = PriceHistoryService()
         history = svc.get_history(STABLE_TICKER, period="5d", interval="1d", source="wsj")
 
         assert isinstance(history, PriceHistory)
@@ -216,7 +217,7 @@ def test_wsj_intraday_source_live():
     from tests.live.conftest import tolerate_network_errors
 
     with tolerate_network_errors("WSJ Intraday Bars"):
-        svc = StockService()
+        svc = PriceHistoryService()
         intraday = svc.get_history(STABLE_TICKER, period="1d", interval="5m", source="wsj", extended_hours=True)
 
         assert isinstance(intraday, PriceHistory)

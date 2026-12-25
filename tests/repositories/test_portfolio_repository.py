@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from openmarkets.repositories.portfolio import QuantPortfolioRepository
+from openmarkets.providers.yahoo.repositories.portfolio import QuantPortfolioRepository
 from openmarkets.schemas.portfolio import (
     BacktestResult,
     CorrelationMatrixResult,

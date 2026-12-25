@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from openmarkets.repositories.financials import YFinanceFinancialsRepository
+from openmarkets.providers.yahoo.repositories.financials import YFinanceFinancialsRepository
 
 
 class TestYFinanceFinancialsRepository:

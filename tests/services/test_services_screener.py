@@ -2,7 +2,7 @@
 
 from unittest import mock
 
-from openmarkets.services.screener import ScreenerService
+from openmarkets.providers.yahoo.services.screener import ScreenerService
 
 
 def _service_with_spy() -> tuple[ScreenerService, mock.Mock]:

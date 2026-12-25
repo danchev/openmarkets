@@ -12,6 +12,7 @@ from mcp import Client
 
 from openmarkets.core.config import Settings
 from openmarkets.core.mcpserver import create_mcp
+from openmarkets.providers.yahoo.services.sector_industry import SectorIndustryService
 from openmarkets.schemas.sector_industry import (
     IndustryOverview,
     IndustryResearchReportEntry,
@@ -23,7 +24,6 @@ from openmarkets.schemas.sector_industry import (
     SectorTopETFsEntry,
     SectorTopMutualFundsEntry,
 )
-from openmarkets.services.sector_industry import SectorIndustryService
 from tests.live.conftest import STABLE_INDUSTRY, STABLE_SECTOR, STABLE_TICKER, tolerate_network_errors
 
 

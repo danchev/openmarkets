@@ -126,6 +126,7 @@ class ToolRegistrar(Protocol):
 
     def tool(
         self,
+        name: str | None = None,
         *,
         title: str | None = None,
         description: str | None = None,
@@ -137,10 +138,15 @@ class ToolRegistrationMixin:
     """Publish explicitly marked methods without managing their dependencies."""
 
     def register_tool_methods(self, tool_registrar: ToolRegistrar, *, include: frozenset[str] | None = None) -> None:
-        """Register every method marked with :func:`tool`.
+        """Register every method marked with :func:`tool` under its attribute name.
+
+        The attribute name is the name that manifests declare and the registry
+        validates. It is passed explicitly: the registrar would otherwise
+        publish the function's ``__name__``, which need not be the same.
 
         Args:
             tool_registrar: MCP server instance with a tool() decorator method.
+            include: Publish only these names; all marked methods when omitted.
         """
         for attribute_name in dir(type(self)):
             if include is not None and attribute_name not in include:
@@ -155,6 +161,7 @@ class ToolRegistrationMixin:
 
             title = _tool_title(attribute_name)
             tool_registrar.tool(
+                name=attribute_name,
                 title=title,
                 description=_tool_description(method),
                 annotations=_read_only_tool_annotations(attribute_name),

@@ -44,8 +44,9 @@ uvx --from 'openmarkets@latest' openmarkets --profile sec
 uvx --from 'openmarkets@latest' openmarkets --profile full --providers wsj
 ```
 
-A plain `pip install openmarkets` includes all provider dependencies. `--profile`,
-`--modules`, and `--providers` select the published tools. See [installation](docs/installation.md) for details.
+Every provider is a plugin. `pip install openmarkets` includes all built-in providers, and
+[third-party plugins](docs/plugins.md) add more. `--profile`, `--modules`, and `--providers`
+select the published tools. See [installation](docs/installation.md) for details.
 
 ### Usage with Claude Code
 
@@ -133,15 +134,15 @@ modules. See [installation](docs/installation.md) for the selection rules.
 
 ## 🛠️ Complete Directory of 125 MCP Tools
 
-Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across **17 domain services**:
+Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across **17 modules**. Each module is served by one or more provider plugins; tools that several
+providers can serve (price history, benchmark indices) are published once and accept a `source` argument:
 
 
 
-### 1. Stock & Equities (`StockService` — 15 tools)
+### 1. Stock & Equities (`StockService` — 14 tools)
 - `get_fast_info(ticker)`: Fast summary with real-time price, market cap, 52-week bounds, and currency.
 - `get_info(ticker)`: Exhaustive company metadata, valuation ratios, enterprise multiples, and governance.
 - `get_curated_info(ticker)`: Context-efficient company fundamentals with 33 essential metrics.
-- `get_history(ticker, period, interval)`: Historical OHLCV pricing with custom intervals (1m to 3mo).
 - `get_dividends(ticker)`: Historical dividend payout schedule and cash amounts.
 - `get_splits(ticker)`: Historical stock split ratios and execution dates.
 - `get_corporate_actions(ticker)`: Combined stream of splits and dividend distributions.
@@ -221,18 +222,16 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 - `get_industry_top_growth_companies(industry)`: Fastest revenue and earnings growers in an industry.
 - `get_industry_top_performing_companies(industry)`: Top price momentum leaders within an industry.
 
-### 9. Global Markets & Volatility (`MarketsService` — 4 tools)
+### 9. Global Markets & Volatility (`MarketsService` — 2 tools)
 - `get_market_summary(market)`: Regional market overview (US, Europe, Asia).
 - `get_market_status(market)`: Current US market session status and trading hours. Pass `US`.
-- `get_global_indices()`: Live snapshot across world benchmark indices (S&P 500, Dow Jones, Nasdaq, Russell 2000, DAX 40, FTSE 100, CAC 40, Euro Stoxx 50, Nikkei 225, Hang Seng, VIX).
-- `get_volatility_vix()`: Real-time quote for CBOE Volatility Index (VIX / Wall Street Fear Gauge).
 
 ### 10. Fixed Income & Sovereign Debt (`FixedIncomeService` — 3 tools)
 - `get_treasury_yield_curve()`: Complete US Treasury yield curve snapshot (1M to 30Y), 2Y/10Y spread, 3M/10Y spread, and inversion status.
 - `get_treasury_yield_history(maturity, timeframe, step)`: Historical yield timeseries for any Treasury tenor.
 - `get_global_sovereign_yields()`: Benchmark 10-year sovereign yields and basis-point spreads vs US 10Y across 9 nations (US, Germany, UK, Japan, Canada, France, Italy, Australia, Spain).
 
-### 11. Physical Commodities & Agriculture (`CommoditiesService` — 8 tools)
+### 11. Physical Commodities & Agriculture (`CommoditiesService` — 7 tools)
 - `get_commodity_quote(symbol)`: Real-time price quote for Energy, Metals, Agriculture, Livestock, or Softs.
 - `get_commodity_history(symbol, timeframe, step)`: Historical continuous futures price charts.
 - `get_energy_prices()`: Multi-quote snapshot for WTI Crude, Brent, Natural Gas, Gasoline, and Heating Oil.
@@ -240,7 +239,6 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 - `get_agriculture_prices()`: Multi-quote snapshot for Wheat, Corn, Soybeans, Coffee, and Sugar.
 - `get_livestock_prices()`: Live snapshot for Live Cattle, Feeder Cattle, and Lean Hogs.
 - `get_softs_prices()`: Live snapshot for Coffee, Sugar, Cocoa, and Cotton.
-- `get_fertilizer_price_index()`: Green Markets North American Fertilizer Price Index weekly benchmark timeseries.
 
 ### 12. Foreign Exchange (`ForexService` — 4 tools)
 - `get_forex_quote(pair)`: Real-time FX exchange rate (e.g. `EURUSD`, `USDJPY`, `GBPUSD`).
@@ -296,6 +294,16 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 - `backtest_trend_following_strategy(ticker, fast_window, slow_window, period, initial_capital)`: Moving-average trend backtest. Targets long whenever the fast average exceeds the slow average, including on the first eligible observation, and executes at the next close.
 - `backtest_mean_reversion_strategy(ticker, rsi_window, oversold_threshold, overbought_threshold, period, initial_capital)`: RSI Mean-Reversion strategy backtester with closed trades and performance breakdown.
 - `calculate_factor_exposures(ticker, period)`: Multi-factor linear regression estimating systematic market loadings (SPY, QQQ, IWM, TLT, GLD) and Jensen's Alpha.
+
+### 18. Multi-Source Price History (`PriceHistoryService` — 1 tool)
+- `get_history(ticker, period, interval, source)`: Historical OHLCV pricing with custom intervals (1m to 3mo). Part of the `stock` module; served by Yahoo or WSJ.
+
+### 19. Multi-Source Benchmark Indices (`MarketIndexService` — 2 tools)
+- `get_global_indices(source)`: Live snapshot across world benchmark indices (S&P 500, Dow Jones, Nasdaq, Russell 2000, DAX 40, FTSE 100, CAC 40, Euro Stoxx 50, Nikkei 225, Hang Seng, VIX).
+- `get_volatility_vix(source)`: Real-time quote for CBOE Volatility Index (VIX / Wall Street Fear Gauge).
+
+### 20. Fertilizer Benchmarks (`FertilizerService` — 1 tool)
+- `get_fertilizer_price_index()`: Green Markets North American Fertilizer Price Index weekly benchmark timeseries.
 
 
 

@@ -5,7 +5,7 @@ This service had zero coverage at the service layer before this file.
 
 import pytest
 
-from openmarkets.services.funds import FundsService
+from openmarkets.providers.yahoo.services.funds import FundsService
 from tests.live.conftest import STABLE_FUND, tolerate_network_errors
 
 

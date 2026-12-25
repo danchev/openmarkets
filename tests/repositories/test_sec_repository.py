@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pytest
 
 from openmarkets.core.exceptions import ProviderContractError
-from openmarkets.repositories.sec import SECEDGARRepository
+from openmarkets.providers.sec.repository import SECEDGARRepository
 from openmarkets.schemas.sec import (
     SECCIKLookupResult,
     SECCompanyProfile,
@@ -76,8 +76,8 @@ SAMPLE_FACTS = {
 
 def test_get_company_profile():
     repo = SECEDGARRepository()
-    with patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")):
-        with patch("openmarkets.repositories.sec.fetch_sec_submissions", return_value=SAMPLE_SUBMISSIONS):
+    with patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")):
+        with patch("openmarkets.providers.sec.repository.fetch_sec_submissions", return_value=SAMPLE_SUBMISSIONS):
             profile = repo.get_company_profile("AAPL")
             assert isinstance(profile, SECCompanyProfile)
             assert profile.ticker == "AAPL"
@@ -89,8 +89,8 @@ def test_get_company_profile():
 
 def test_get_recent_filings():
     repo = SECEDGARRepository()
-    with patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")):
-        with patch("openmarkets.repositories.sec.fetch_sec_submissions", return_value=SAMPLE_SUBMISSIONS):
+    with patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")):
+        with patch("openmarkets.providers.sec.repository.fetch_sec_submissions", return_value=SAMPLE_SUBMISSIONS):
             filings = repo.get_recent_filings("AAPL", limit=10)
             assert len(filings) == 4
             assert all(isinstance(f, SECFilingItem) for f in filings)
@@ -102,8 +102,8 @@ def test_get_recent_filings_rejects_mismatched_required_arrays():
     recent = SAMPLE_SUBMISSIONS["filings"]["recent"]
     submissions = {"filings": {"recent": {**recent, "accessionNumber": recent["accessionNumber"][:-1]}}}
     with (
-        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
-        patch("openmarkets.repositories.sec.fetch_sec_submissions", return_value=submissions),
+        patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.providers.sec.repository.fetch_sec_submissions", return_value=submissions),
         pytest.raises(ProviderContractError, match="SEC recent filings arrays have inconsistent lengths"),
     ):
         SECEDGARRepository().get_recent_filings("AAPL", limit=1)
@@ -111,8 +111,8 @@ def test_get_recent_filings_rejects_mismatched_required_arrays():
 
 def test_get_filtered_filings():
     repo = SECEDGARRepository()
-    with patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")):
-        with patch("openmarkets.repositories.sec.fetch_sec_submissions", return_value=SAMPLE_SUBMISSIONS):
+    with patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")):
+        with patch("openmarkets.providers.sec.repository.fetch_sec_submissions", return_value=SAMPLE_SUBMISSIONS):
             ten_k = repo.get_10k_annual_filings("AAPL", limit=5)
             assert len(ten_k) == 1
             assert ten_k[0].form == "10-K"
@@ -132,8 +132,8 @@ def test_get_filtered_filings():
 
 def test_get_xbrl_facts_summary():
     repo = SECEDGARRepository()
-    with patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")):
-        with patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=SAMPLE_FACTS):
+    with patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")):
+        with patch("openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value=SAMPLE_FACTS):
             summary = repo.get_xbrl_facts_summary("AAPL")
             assert isinstance(summary, SECXBRLCompanyFactsSummary)
             assert summary.available_gaap_concepts_count == 2
@@ -143,8 +143,8 @@ def test_get_xbrl_facts_summary():
 
 def test_get_xbrl_concept_timeseries():
     repo = SECEDGARRepository()
-    with patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")):
-        with patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=SAMPLE_FACTS):
+    with patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")):
+        with patch("openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value=SAMPLE_FACTS):
             series = repo.get_xbrl_concept_timeseries("AAPL", concept="REVENUES", limit=10)
             assert isinstance(series, SECXBRLConceptTimeseries)
             assert series.concept == "Revenues"
@@ -157,8 +157,8 @@ def test_xbrl_exact_revenues_tag_is_distinct_from_alias():
     gaap = SAMPLE_FACTS["facts"]["us-gaap"]
     facts = {"facts": {"us-gaap": {**gaap, preferred_tag: gaap["Revenues"]}}}
     with (
-        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
-        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+        patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value=facts),
     ):
         repo = SECEDGARRepository()
         assert repo.get_xbrl_concept_timeseries("AAPL", concept="Revenues").concept == "Revenues"
@@ -169,8 +169,8 @@ def test_xbrl_exact_revenues_tag_is_distinct_from_alias():
 def test_xbrl_legacy_space_separated_alias():
     facts = {"facts": {"us-gaap": {"NetIncomeLoss": {"units": {"USD": [{"end": "2026-01-01", "val": 5}]}}}}}
     with (
-        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
-        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+        patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value=facts),
     ):
         repo = SECEDGARRepository()
         assert repo.get_xbrl_concept_timeseries("AAPL", "net income").concept == "NetIncomeLoss"
@@ -188,8 +188,8 @@ def test_xbrl_alias_only_decodes_values_for_the_selected_tag(bad_period):
         }
     }
     with (
-        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
-        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+        patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch("openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value=facts),
     ):
         repo = SECEDGARRepository()
         if bad_period == "2022-01-01":
@@ -212,8 +212,8 @@ def test_xbrl_alias_prefers_latest_period_over_recent_refiling():
         }
     }
     with (
-        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0001045810", "NVIDIA Corp")),
-        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value=facts),
+        patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0001045810", "NVIDIA Corp")),
+        patch("openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value=facts),
     ):
         repo = SECEDGARRepository()
         resolved = repo.get_xbrl_concept_timeseries("NVDA", concept="REVENUES", limit=1)
@@ -233,8 +233,10 @@ def test_xbrl_aliases_exclude_newer_component_tags():
         )
     }
     with (
-        patch("openmarkets.repositories.sec.resolve_cik", return_value=("0000320193", "Apple Inc.")),
-        patch("openmarkets.repositories.sec.fetch_sec_company_facts", return_value={"facts": {"us-gaap": gaap}}),
+        patch("openmarkets.providers.sec.repository.resolve_cik", return_value=("0000320193", "Apple Inc.")),
+        patch(
+            "openmarkets.providers.sec.repository.fetch_sec_company_facts", return_value={"facts": {"us-gaap": gaap}}
+        ),
     ):
         repo = SECEDGARRepository()
         for alias, expected, component in (
@@ -248,7 +250,7 @@ def test_xbrl_aliases_exclude_newer_component_tags():
 def test_search_cik():
     repo = SECEDGARRepository()
     with patch(
-        "openmarkets.repositories.sec.search_sec_entities",
+        "openmarkets.providers.sec.repository.search_sec_entities",
         return_value=[{"ticker": "AAPL", "cik": "0000320193", "title": "Apple Inc."}],
     ):
         results = repo.search_cik("Apple")

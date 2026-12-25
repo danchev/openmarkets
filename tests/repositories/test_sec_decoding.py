@@ -5,15 +5,15 @@ from unittest.mock import Mock
 import pytest
 
 from openmarkets.core.exceptions import ProviderContractError
-from openmarkets.repositories.sec import SECEDGARRepository
+from openmarkets.providers.sec.repository import SECEDGARRepository
 
 
 @pytest.fixture
 def sec(monkeypatch):
-    monkeypatch.setattr("openmarkets.repositories.sec.resolve_cik", lambda *a, **kw: ("0000320193", "Apple"))
+    monkeypatch.setattr("openmarkets.providers.sec.repository.resolve_cik", lambda *a, **kw: ("0000320193", "Apple"))
     facts, fallback = Mock(), Mock()
-    monkeypatch.setattr("openmarkets.repositories.sec.fetch_sec_company_facts", facts)
-    monkeypatch.setattr("openmarkets.repositories.sec.fetch_sec_concept", fallback)
+    monkeypatch.setattr("openmarkets.providers.sec.repository.fetch_sec_company_facts", facts)
+    monkeypatch.setattr("openmarkets.providers.sec.repository.fetch_sec_concept", fallback)
     return SECEDGARRepository(session=Mock()), facts, fallback
 
 

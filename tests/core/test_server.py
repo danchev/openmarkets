@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 from unittest import mock
 
 import pytest
@@ -16,7 +19,9 @@ def stub_startup(monkeypatch):
 
     def _install(transport: str) -> dict[str, bool]:
         monkeypatch.setattr(
-            server, "get_settings", mock.Mock(return_value=mock.Mock(transport=transport, export_schema=None))
+            server,
+            "get_settings",
+            mock.Mock(return_value=mock.Mock(transport=transport, export_schema=None, debug=False)),
         )
         monkeypatch.setattr(server, "create_mcp", mock.Mock(return_value=mock.Mock()))
 
@@ -47,6 +52,21 @@ def test_main_invalid(monkeypatch, stub_startup):
         server.main()
 
     assert excinfo.value.code == 2
+
+
+@pytest.mark.parametrize("arguments", [["--providers", "yahoo"], ["--profile", "sec", "--providers", "sec,yahoo"]])
+def test_main_reports_a_named_providers_missing_dependency_without_a_traceback(monkeypatch, caplog, arguments):
+    """The selection is refused while settings are validated, before logging is configured."""
+    from importlib.util import find_spec
+
+    monkeypatch.setattr(
+        "openmarkets.core.dependencies.find_spec", lambda name: None if name == "yfinance" else find_spec(name)
+    )
+    monkeypatch.setattr("sys.argv", ["openmarkets", *arguments])
+    with caplog.at_level("ERROR", logger="openmarkets.core.server"), pytest.raises(SystemExit) as excinfo:
+        server.main()
+    assert excinfo.value.code == 2
+    assert "Missing provider dependencies (yahoo: yfinance). Install with: pip install openmarkets." in caplog.text
 
 
 def test_run_stdio_server_exception(monkeypatch):
@@ -203,3 +223,36 @@ def test_main_releases_owned_resources_on_every_exit(monkeypatch, outcome):
             runtime.execution.gather({"work": lambda: 1})
     finally:
         mcp.close()
+
+
+@pytest.mark.parametrize(("arguments", "level"), [([], "INFO"), (["--debug"], "DEBUG")])
+def test_a_plugin_that_logs_while_loading_does_not_silence_the_server(tmp_path, arguments, level):
+    """Logging through the root logger configures it, unless the server has done so first."""
+    metadata = tmp_path / "noisy-1.0.dist-info"
+    metadata.mkdir()
+    (metadata / "METADATA").write_text("Metadata-Version: 2.1\nName: openmarkets-noisy\nVersion: 1.0\n")
+    (metadata / "entry_points.txt").write_text("[openmarkets.providers]\nnoisy = noisy_plugin:plugin\n")
+    (tmp_path / "noisy_plugin.py").write_text(
+        "import logging\nlogging.warning('beta')\n"
+        "from openmarkets.plugin import ProviderPlugin\n"
+        "plugin = ProviderPlugin(name='noisy', description='Logs on import')\n"
+    )
+    script = """
+import atexit, logging, sys
+atexit.register(lambda: print("root level", logging.getLevelName(logging.getLogger().level), file=sys.stderr))
+from openmarkets.core.server import main
+main()
+"""
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("OPENMARKETS_")}
+    paths = [str(tmp_path), *filter(None, [environment.get("PYTHONPATH")])]
+    result = subprocess.run(
+        [sys.executable, "-c", script, "--profile", "sec", "--export-schema", str(tmp_path / "tools.json"), *arguments],
+        cwd=tmp_path,
+        env={**environment, "PYTHONPATH": os.pathsep.join(paths)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Loaded third-party provider plugin 'noisy' from openmarkets-noisy" in result.stderr
+    assert f"root level {level}" in result.stderr

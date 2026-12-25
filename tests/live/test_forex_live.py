@@ -1,7 +1,7 @@
 """Real WSJ Michelangelo API tests for ForexService."""
 
+from openmarkets.providers.wsj.services.forex import ForexService
 from openmarkets.schemas.forex import ForexHistory, ForexQuote
-from openmarkets.services.forex import ForexService
 from tests.live.conftest import tolerate_network_errors
 
 

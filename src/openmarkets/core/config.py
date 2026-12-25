@@ -1,10 +1,11 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
-from openmarkets.core.profiles import DEFAULT_PROFILE, select_surface
+from openmarkets.core.catalog import resolve_catalog
+from openmarkets.core.profiles import DEFAULT_PROFILE
 
 
 def parse_request_state_keys(raw: str) -> list[str]:
@@ -25,6 +26,30 @@ def parse_request_state_keys(raw: str) -> list[str]:
         if len(key.encode("utf-8")) < 32:
             raise ValueError(f"request_state_keys entry {index} must contain at least 32 bytes")
     return keys
+
+
+# Where every setting is read from: OPENMARKETS_* variables, then a .env file in the working directory.
+_SOURCES = SettingsConfigDict(env_file=".env", env_prefix="OPENMARKETS_", extra="ignore")
+
+
+class PluginSwitch(BaseSettings):
+    """The switch that turns third-party provider plugins off.
+
+    The installed plugins decide which profiles, modules, and providers are
+    valid, so this is read before ``Settings`` can be validated, from the same
+    environment and ``.env`` file. A value that is neither on nor off is an
+    error: a mistyped safety switch must not leave plugins on.
+    """
+
+    disable_plugins: bool = False
+
+    @field_validator("disable_plugins", mode="before")
+    @classmethod
+    def blank_is_off(cls, value: object) -> object:
+        """Accept surrounding spaces, and treat a variable set to nothing as off."""
+        return (value.strip() or False) if isinstance(value, str) else value
+
+    model_config = _SOURCES
 
 
 class Settings(BaseSettings):
@@ -119,24 +144,24 @@ class Settings(BaseSettings):
 
     modules: str = Field("", description="Comma-separated modules to expose, overriding the profile's module list.")
     providers: str = Field(
-        "all", description="Providers to expose: all, or comma-separated yahoo,wsj,sec,fred,greenmarkets."
+        "all",
+        description=(
+            "Providers to expose: all (every installed provider), or comma-separated names such as "
+            "yahoo,wsj,sec,fred,greenmarkets or an installed plugin."
+        ),
     )
 
     @model_validator(mode="after")
     def validate_configuration(self) -> "Settings":
         """Validate workflow selection and dependent authentication/signing settings."""
         self.profile = self.profile.strip().lower().replace("-", "_")
-        select_surface(self.profile, self.modules, self.providers)
+        resolve_catalog(self.profile, self.modules, self.providers)
         if self.http_auth_enabled and not self.http_auth_secret.strip():
             raise ValueError("http_auth_secret must be non-empty when http_auth_enabled is true")
         parse_request_state_keys(self.request_state_keys)
         return self
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_prefix="OPENMARKETS_",
-        extra="ignore",
-    )
+    model_config = _SOURCES
 
     @classmethod
     def settings_customise_sources(

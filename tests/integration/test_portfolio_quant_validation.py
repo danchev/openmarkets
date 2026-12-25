@@ -6,7 +6,7 @@ import pytest
 from mcp import Client
 from mcp.server import MCPServer
 
-from openmarkets.services.portfolio import PortfolioService
+from openmarkets.providers.yahoo.services.portfolio import PortfolioService
 
 pytestmark = pytest.mark.asyncio
 
@@ -50,8 +50,8 @@ def portfolio_server(monkeypatch):
         assert kwargs["interval"] == "1d"
         return pd.concat({"Close": prices[tickers]}, axis=1)
 
-    monkeypatch.setattr("openmarkets.repositories.portfolio.yf.Ticker", Ticker)
-    monkeypatch.setattr("openmarkets.repositories.portfolio.yf.download", download)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.portfolio.yf.Ticker", Ticker)
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.portfolio.yf.download", download)
     server = MCPServer("Portfolio formula validation")
     PortfolioService().register_tool_methods(server)
     return server, prices, calls

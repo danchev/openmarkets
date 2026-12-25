@@ -37,8 +37,8 @@ def test_stock_service_delegates_to_repository(stock_service, stock_repository_s
 def test_get_info_with_fields_filtering(monkeypatch):
     from unittest.mock import Mock
 
+    from openmarkets.providers.yahoo.services.stock import StockService
     from openmarkets.schemas.stock import StockInfo
-    from openmarkets.services.stock import StockService
 
     repo_mock = Mock()
     repo_mock.get_info.return_value = StockInfo(
@@ -56,10 +56,10 @@ def test_get_info_with_fields_filtering(monkeypatch):
 def test_stock_history_routes_options_to_the_shared_repository():
     from unittest.mock import Mock
 
-    from openmarkets.services.stock import StockService
+    from openmarkets.services.history import PriceHistoryService
 
     router = Mock()
-    service = StockService(history_repository=router)
+    service = PriceHistoryService(history_repository=router)
     assert (
         service.get_history("TSLA", period="5d", interval="5m", source="wsj", extended_hours=True)
         is router.get_history.return_value

@@ -39,8 +39,17 @@ class TTLCache:
         # calls on the same thread. Unrelated caches never share these locks.
         self._single_flight_locks = tuple(threading.RLock() for _ in range(64))
 
-    def get_or_compute(self, key: str, compute: Callable[[], _R], ttl: float | None = None) -> _R:
-        """Coalesce concurrent misses within this cache; failures and None are not cached."""
+    def get_or_compute(
+        self,
+        key: str,
+        compute: Callable[[], _R],
+        ttl: float | None = None,
+        cacheable: Callable[[_R], bool] | None = None,
+    ) -> _R:
+        """Coalesce concurrent misses within this cache.
+
+        Failures, None, and results that ``cacheable`` declines are returned but not cached.
+        """
         value = self.get(key)
         if value is not None:
             return value
@@ -50,7 +59,7 @@ class TTLCache:
             if value is not None:
                 return value
             result = compute()
-            if result is not None:
+            if result is not None and (cacheable is None or cacheable(result)):
                 self.set(key, result, ttl=ttl)
             return result
 
@@ -146,6 +155,7 @@ def cached(
     key_prefix: str = "",
     *,
     cache_for: Callable[[Any], TTLCache] | None = None,
+    cacheable: Callable[[Any], bool] | None = None,
 ) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
     """Decorator to cache function results with a time-to-live.
 
@@ -153,15 +163,22 @@ def cached(
         ttl: Time-to-live in seconds.
         key_prefix: Optional prefix for the cache key.
         cache_for: Explicit cache selector for a method owner (first argument).
+        cacheable: Decides whether a result may be stored; every result except None by default.
 
     Returns:
         Decorated function.
+
+    Raises:
+        TypeError: If the function is a coroutine or generator, whose result
+            object can be consumed only once and so cannot be cached.
     """
 
     def decorator(func: Callable[_P, _R]) -> Callable[_P, _R]:
         module = getattr(func, "__module__", type(func).__module__)
         qualified_name = getattr(func, "__qualname__", type(func).__qualname__)
         prefix = key_prefix or f"{module}.{qualified_name}"
+        if inspect.iscoroutinefunction(func) or inspect.isgeneratorfunction(func) or inspect.isasyncgenfunction(func):
+            raise TypeError(f"{qualified_name}: only plain functions can be cached, not coroutines or generators")
         signature = inspect.signature(func)
 
         @functools.wraps(func)
@@ -173,7 +190,7 @@ def cached(
             )
             owner = arguments.arguments[next(iter(signature.parameters))] if cache_for is not None else None
             cache = cache_for(owner) if cache_for is not None else get_global_cache()
-            return cache.get_or_compute(cache_key, lambda: func(*args, **kwargs), ttl=ttl)
+            return cache.get_or_compute(cache_key, lambda: func(*args, **kwargs), ttl=ttl, cacheable=cacheable)
 
         return cast(Callable[_P, _R], wrapper)
 

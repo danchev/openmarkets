@@ -2,6 +2,7 @@
 
 import pytest
 
+from openmarkets.providers.sec.service import SECService
 from openmarkets.schemas.sec import (
     SECCIKLookupResult,
     SECCompanyProfile,
@@ -9,7 +10,6 @@ from openmarkets.schemas.sec import (
     SECXBRLCompanyFactsSummary,
     SECXBRLConceptTimeseries,
 )
-from openmarkets.services.sec import SECService
 
 sec_service = SECService()
 

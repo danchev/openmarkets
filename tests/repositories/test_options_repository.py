@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import APIError, DataUnavailableError, ProviderContractError
-from openmarkets.repositories.options import YFinanceOptionsRepository
+from openmarkets.providers.yahoo.repositories.options import YFinanceOptionsRepository
 from openmarkets.schemas.options import OptionExpirationDate
 
 
@@ -59,7 +59,7 @@ def sample_put_option_data() -> dict:
 def test_get_option_expiration_dates(options_repository, monkeypatch, dummy_ticker):
     """Test retrieving option expiration dates."""
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf",
+        "openmarkets.providers.yahoo.repositories.options.yf",
         type("Y", (), {"Ticker": lambda t, session=None: dummy_ticker(options=["2023-01-01", "2023-02-01"])}),
     )
     res = options_repository.get_option_expiration_dates("AAPL")
@@ -71,7 +71,7 @@ def test_get_call_put_options_empty(options_repository, monkeypatch, dummy_ticke
     """Test getting call/put options when data is empty."""
     chain = dummy_option_chain(calls=fake_dataframe(), puts=fake_dataframe())
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf",
+        "openmarkets.providers.yahoo.repositories.options.yf",
         type("Y", (), {"Ticker": lambda t, session=None: dummy_ticker(option_chain=chain)}),
     )
     assert options_repository.get_call_options("AAPL") is None
@@ -92,7 +92,7 @@ def test_get_call_put_options_nonempty(
     puts = fake_dataframe([sample_put_option_data])
     chain = dummy_option_chain(calls=calls, puts=puts, underlying={"symbol": "AAPL"})
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf",
+        "openmarkets.providers.yahoo.repositories.options.yf",
         type("Y", (), {"Ticker": lambda t, session=None: dummy_ticker(option_chain=chain)}),
     )
     calls_res = options_repository.get_call_options("AAPL")
@@ -104,7 +104,7 @@ def test_get_call_put_options_nonempty(
 def test_get_options_volume_analysis_no_expirations(options_repository, monkeypatch, dummy_ticker):
     """Test volume analysis when no expirations available."""
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf",
+        "openmarkets.providers.yahoo.repositories.options.yf",
         type("Y", (), {"Ticker": lambda t, session=None: dummy_ticker(options=[])}),
     )
     with pytest.raises(DataUnavailableError):
@@ -122,7 +122,7 @@ def test_get_options_volume_analysis_with_data(options_repository, monkeypatch, 
     def maker(t, session=None):
         return dummy_ticker(options=["2023-01-01"], option_chain=chain)
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": maker}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": maker}))
     out = options_repository.get_options_volume_analysis("AAPL")
     assert out.total_call_volume == 10
     assert out.total_put_volume == 20
@@ -136,7 +136,7 @@ def test_get_options_volume_analysis_with_data(options_repository, monkeypatch, 
 def test_get_options_by_moneyness_errors(options_repository, monkeypatch, dummy_ticker):
     """Test options by moneyness when current price unavailable."""
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf",
+        "openmarkets.providers.yahoo.repositories.options.yf",
         type("Y", (), {"Ticker": lambda t, session=None: dummy_ticker(info={})}),
     )
     with pytest.raises(DataUnavailableError):
@@ -158,7 +158,7 @@ def test_get_options_by_moneyness_success(options_repository, monkeypatch, dummy
         def option_chain(self, date=None):
             return self._option_chain
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": Maker}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": Maker}))
     res = options_repository.get_options_by_moneyness("AAPL")
     assert res.current_price == 100
     assert res.calls and res.puts
@@ -171,7 +171,7 @@ def test_get_options_skew_no_expirations(options_repository, monkeypatch, dummy_
         def __init__(self, t, session=None):
             self.options = []
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": T1}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": T1}))
     with pytest.raises(DataUnavailableError):
         options_repository.get_options_skew("AAPL")
 
@@ -186,7 +186,7 @@ def test_get_options_skew_empty_chain(options_repository, monkeypatch, dummy_tic
         def option_chain(self, date=None):
             return dummy_option_chain()
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": T2}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": T2}))
     with pytest.raises(DataUnavailableError):
         options_repository.get_options_skew("AAPL")
 
@@ -205,7 +205,7 @@ def test_get_options_skew_missing_columns(options_repository, monkeypatch, dummy
         def option_chain(self, date=None):
             return self._option_chain
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": T3}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": T3}))
     with pytest.raises(DataUnavailableError):
         options_repository.get_options_skew("AAPL")
 
@@ -228,7 +228,7 @@ def test_get_options_skew_keeps_usable_side(options_repository, monkeypatch, dum
         def option_chain(self, date=None):
             return self._option_chain
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": T}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": T}))
     out = options_repository.get_options_skew("AAPL")
 
     assert [(p.strike, p.implied_volatility) for p in out.call_skew] == [(100, 0.5)]
@@ -263,7 +263,7 @@ def test_get_options_skew_success(options_repository, monkeypatch, dummy_ticker,
         def option_chain(self, date=None):
             return self._option_chain
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": T4}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": T4}))
     out = options_repository.get_options_skew("AAPL")
     first, second = out.call_skew
     assert first.quote_status == "crossed"
@@ -291,7 +291,7 @@ def test_get_option_chain_with_data(
     puts = fake_dataframe([sample_put_option_data])
     chain = dummy_option_chain(calls=calls, puts=puts, underlying={"symbol": "AAPL"})
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf",
+        "openmarkets.providers.yahoo.repositories.options.yf",
         type("Y", (), {"Ticker": lambda t, session=None: dummy_ticker(option_chain=chain)}),
     )
     result = options_repository.get_option_chain("AAPL")
@@ -312,7 +312,7 @@ def test_get_options_by_moneyness_no_chain(options_repository, monkeypatch, dumm
         def option_chain(self, date=None):
             return None
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": Maker}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": Maker}))
     with pytest.raises(DataUnavailableError):
         options_repository.get_options_by_moneyness("AAPL")
 
@@ -341,7 +341,7 @@ def test_option_chain_exception_handling(options_repository, monkeypatch):
         def option_chain(self, date=None):
             raise ConnectionError("Simulated failure")
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf", type("Y", (), {"Ticker": FailingTicker}))
+    monkeypatch.setattr("openmarkets.providers.yahoo.repositories.options.yf", type("Y", (), {"Ticker": FailingTicker}))
     with pytest.raises(APIError, match="Simulated failure"):
         options_repository.get_options_volume_analysis("AAPL")
 
@@ -354,7 +354,7 @@ def test_moneyness_range_must_be_finite_and_bounded(options_repository, invalid_
 
 def test_nan_current_price_is_unavailable(options_repository, monkeypatch):
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker",
         lambda ticker, session=None: type("Ticker", (), {"info": {"currentPrice": float("nan")}})(),
     )
     with pytest.raises(DataUnavailableError, match="current stock price"):

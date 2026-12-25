@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from openmarkets.core.exceptions import ProviderContractError
 from openmarkets.core.provider import decode_model
-from openmarkets.core.sec import decode_sec_concept
+from openmarkets.providers.sec.client import decode_sec_concept
 from openmarkets.schemas.common import optional_datetime
 from openmarkets.schemas.history import PriceBar
 from openmarkets.schemas.sec import SECXBRLFactObservation

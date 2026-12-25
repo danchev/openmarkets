@@ -12,6 +12,7 @@ site_author: "Danchev"
 nav:
   - Home: index.md
   - Installation: installation.md
+  - Provider Plugins: plugins.md
   - API Reference: api.md
   - Development: development.md
 

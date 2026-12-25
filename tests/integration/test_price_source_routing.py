@@ -10,10 +10,10 @@ from mcp import Client
 from openmarkets.core.config import Settings
 from openmarkets.core.exceptions import ProviderUnavailableError
 from openmarkets.core.mcpserver import create_mcp
-from openmarkets.core.profiles import TOOL_CAPABILITIES
+from openmarkets.core.registry import get_registry
 from openmarkets.core.runtime import ProviderRuntime
 from openmarkets.repositories.history import PriceHistoryRepository
-from openmarkets.services.stock import StockService
+from openmarkets.services.history import PriceHistoryService
 
 
 @pytest.fixture
@@ -28,7 +28,7 @@ def sources(monkeypatch):
             "Series": [{"SeriesId": "s1", "DataTypes": ["Last"], "DataPoints": [[200 + i] for i in range(6)]}],
         }
     )
-    monkeypatch.setattr("openmarkets.repositories.history.fetch_wsj_timeseries", wsj)
+    monkeypatch.setattr("openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries", wsj)
     return ticker, yahoo_history, wsj
 
 
@@ -77,7 +77,7 @@ async def test_wsj_only_schema_and_dispatch_reject_yahoo_without_touching_it(sou
 
 def test_yahoo_native_and_total_return_options_are_explicit(sources):
     _, yahoo, _ = sources
-    service = StockService()
+    service = PriceHistoryService()
     native = service.get_history("AAPL", source="yahoo")
     adjusted = service.get_history("AAPL", source="yahoo", adjusted=True)
     assert native.adjustment == "yahoo_split_adjusted"
@@ -99,12 +99,12 @@ def test_a_provider_outage_never_switches_sources(sources):
     [({"yahoo"}, "yahoo"), ({"wsj"}, "wsj"), ({"yahoo", "wsj"}, "yahoo")],
 )
 def test_direct_history_and_service_defaults_agree_with_the_capability_policy(sources, enabled, expected):
-    declared = TOOL_CAPABILITIES["get_history"].sources
+    declared = get_registry().tool_sources("stock", "get_history")
     assert next(source for source in declared if source in enabled) == expected
     runtime = ProviderRuntime(session=Mock(), providers=frozenset(enabled))
     try:
         direct = PriceHistoryRepository(runtime=runtime).get_history("AAPL")
-        published = StockService(runtime=runtime).get_history("AAPL")
+        published = PriceHistoryService(runtime=runtime).get_history("AAPL")
         assert direct.source == published.source == expected
         assert direct.data_points == published.data_points
         if expected == "yahoo":
@@ -118,7 +118,7 @@ def test_direct_history_and_service_defaults_agree_with_the_capability_policy(so
 def test_both_history_entry_points_reject_runtimes_without_a_price_source(sources):
     runtime = ProviderRuntime(session=Mock(), providers=frozenset({"fred"}))
     try:
-        for reader in (PriceHistoryRepository(runtime=runtime), StockService(runtime=runtime)):
+        for reader in (PriceHistoryRepository(runtime=runtime), PriceHistoryService(runtime=runtime)):
             with pytest.raises(ValueError):
                 reader.get_history("AAPL")
         sources[0].assert_not_called()

@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError
-from openmarkets.repositories.history import WSJHistoryRepository
+from openmarkets.providers.wsj.repositories.history import WSJHistoryRepository
 
 
 def test_wsj_normalized_history_and_request_options(monkeypatch):
@@ -18,7 +18,7 @@ def test_wsj_normalized_history_and_request_options(monkeypatch):
             ],
         }
     )
-    monkeypatch.setattr("openmarkets.repositories.history.fetch_wsj_timeseries", fetch)
+    monkeypatch.setattr("openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries", fetch)
     history = WSJHistoryRepository().get_history("AAPL", "5d", "5m", extended_hours=True)
     assert history.source == "wsj" and history.adjustment == "wsj_native"
     assert history.extended_hours
@@ -32,7 +32,7 @@ def test_wsj_normalized_history_and_request_options(monkeypatch):
 
 def test_wsj_missing_closes_are_gaps_without_fabricated_prices(monkeypatch):
     monkeypatch.setattr(
-        "openmarkets.repositories.history.fetch_wsj_timeseries",
+        "openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries",
         lambda **kw: {
             "TimeInfo": {"Ticks": [1616457600000, 1616544000000]},
             "Series": [{"DataPoints": [[1, 2, 0, None], [2, 3, 1, 2]]}],
@@ -45,7 +45,7 @@ def test_wsj_missing_closes_are_gaps_without_fabricated_prices(monkeypatch):
 @pytest.mark.parametrize("options", [{"adjusted": True}, {"period": "ytd"}, {"interval": "90m"}])
 def test_wsj_unsupported_options_fail_before_io(monkeypatch, options):
     fetch = Mock(side_effect=AssertionError("Provider called for unsupported options"))
-    monkeypatch.setattr("openmarkets.repositories.history.fetch_wsj_timeseries", fetch)
+    monkeypatch.setattr("openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries", fetch)
     with pytest.raises(ValueError):
         WSJHistoryRepository().get_history("AAPL", **options)
     fetch.assert_not_called()
@@ -53,7 +53,7 @@ def test_wsj_unsupported_options_fail_before_io(monkeypatch, options):
 
 def test_wsj_no_valid_close_is_unavailable(monkeypatch):
     monkeypatch.setattr(
-        "openmarkets.repositories.history.fetch_wsj_timeseries",
+        "openmarkets.providers.wsj.repositories.history.fetch_wsj_timeseries",
         lambda **kw: {"TimeInfo": {"Ticks": [1616457600000]}, "Series": [{"DataPoints": [[1, 2, 0, None]]}]},
     )
     with pytest.raises(DataUnavailableError):

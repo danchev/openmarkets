@@ -132,17 +132,32 @@ async def test_selected_provider_executes_through_mcp_and_repository(
 
 def test_missing_dependency_preflight_reports_install_command_before_loading_any_service(monkeypatch):
     load_service = Mock(side_effect=AssertionError("Service loaded before dependency preflight"))
-    monkeypatch.setattr("openmarkets.core.mcpserver.load_service", load_service)
+    monkeypatch.setattr("openmarkets.core.mcpserver.load_target", load_service)
     monkeypatch.setattr(
         "openmarkets.core.dependencies.find_spec", lambda name: None if name == "yfinance" else find_spec(name)
     )
     # The first module is satisfiable. No partial registration may occur before
     # discovering that the second module needs an absent provider dependency.
     with pytest.raises(MissingProviderDependencyError) as failure:
-        create_mcp(Settings(modules="forex,stock"))
+        create_mcp(Settings(modules="forex,stock", providers="wsj,yahoo"))
     assert "yahoo: yfinance" in str(failure.value)
-    assert "pip install openmarkets" in str(failure.value)
+    assert "Install with: pip install openmarkets." in str(failure.value)
     load_service.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_all_providers_means_every_provider_whose_dependencies_are_installed(monkeypatch):
+    monkeypatch.setattr(
+        "openmarkets.core.dependencies.find_spec", lambda name: None if name == "yfinance" else find_spec(name)
+    )
+    server = create_mcp(Settings(modules="forex,stock"))
+    assert server.provider_runtime.providers == {"wsj", "sec", "fred", "greenmarkets"}
+    async with Client(server) as client:
+        names = {tool.name for tool in (await client.list_tools()).tools}
+    assert "get_history" in names and "get_forex_quote" in names
+    assert "get_info" not in names
+    with pytest.raises(ValidationError, match="no tools in common"):
+        Settings(modules="options")
 
 
 @pytest.mark.asyncio

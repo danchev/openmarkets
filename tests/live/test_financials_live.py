@@ -3,6 +3,7 @@
 This service had zero coverage at the service layer before this file.
 """
 
+from openmarkets.providers.yahoo.services.financials import FinancialsService
 from openmarkets.schemas.financials import (
     BalanceSheetEntry,
     CuratedFinancialSummary,
@@ -14,7 +15,6 @@ from openmarkets.schemas.financials import (
     TTMCashFlowStatementEntry,
     TTMIncomeStatementEntry,
 )
-from openmarkets.services.financials import FinancialsService
 from tests.live.conftest import STABLE_TICKER, tolerate_network_errors
 
 

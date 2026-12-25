@@ -7,8 +7,17 @@ from mcp import Client
 from mcp.server import MCPServer
 from mcp.shared.exceptions import MCPError
 
+from openmarkets.core.catalog import resolve_catalog
 from openmarkets.core.config import Settings
 from openmarkets.core.mcpserver import create_mcp
+from openmarkets.core.registry import (
+    PRICE_HISTORY_PORT,
+    ProviderPlugin,
+    Registry,
+    ServiceContribution,
+    SourceContribution,
+    get_registry,
+)
 from openmarkets.core.research_context import register_research_context
 
 
@@ -91,10 +100,22 @@ async def test_context_is_isolated_between_server_instances():
 
 
 @pytest.mark.asyncio
-async def test_provider_descriptions_do_not_define_the_provider_registry():
+async def test_the_provider_reference_reads_the_catalog_it_is_given():
+    """Providers and preferences come from this server's catalog, not from a process-wide table."""
+    acme = ProviderPlugin(
+        name="acme",
+        description="Acme: delayed quotes.",
+        services=(ServiceContribution("acme", "acme.service:Service", tools=("get_acme_quote",)),),
+        sources=(SourceContribution(PRICE_HISTORY_PORT, "acme.history:Source", priority=500),),
+    )
+    registry = Registry([*get_registry().providers.values(), acme], third_party=["acme"])
     server = MCPServer("reference-test")
-    register_research_context(server, {"new_tool": ("new_provider",)})
+    register_research_context(server, resolve_catalog(modules="acme,stock", providers="acme,wsj", registry=registry))
     async with Client(server) as client:
         reference = await client.read_resource("openmarkets://reference/providers")
         data = json.loads(reference.contents[0].text)
-        assert data["providers"] == {"new_provider": "new_provider"}
+        assert data["providers"] == {
+            "acme": "Acme: delayed quotes.",
+            "wsj": get_registry().providers["wsj"].description,
+        }
+        assert data["tool_source_preferences"] == {"get_history": ["acme", "wsj"]}

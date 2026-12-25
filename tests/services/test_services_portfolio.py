@@ -4,11 +4,11 @@ from unittest.mock import Mock
 
 import pytest
 
+from openmarkets.providers.yahoo.services.portfolio import PortfolioService
 from openmarkets.schemas.portfolio import (
     CorrelationMatrixResult,
     PortfolioRiskMetrics,
 )
-from openmarkets.services.portfolio import PortfolioService
 
 
 def test_portfolio_service_tool_names():

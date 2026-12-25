@@ -1,8 +1,8 @@
 """Validation helpers at external provider boundaries."""
 
-import threading
 from collections.abc import Mapping
 from functools import wraps
+from inspect import isasyncgenfunction, iscoroutinefunction, isgeneratorfunction
 from json import JSONDecodeError
 from typing import TYPE_CHECKING, Any, Callable, ParamSpec, TypeVar
 
@@ -10,6 +10,7 @@ from curl_cffi.requests import Session
 from curl_cffi.requests.exceptions import RequestException
 from pydantic import BaseModel, ValidationError
 
+from openmarkets._compat import moved_attributes
 from openmarkets.core.exceptions import (
     APIError,
     DataUnavailableError,
@@ -23,45 +24,23 @@ from openmarkets.core.runtime import ProviderRuntime
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 _Model = TypeVar("_Model", bound=BaseModel)
-_YAHOO_OPERATION_LOCK = threading.RLock()
 
 if TYPE_CHECKING:
     import pandas as pd
 
+    from openmarkets.providers.yahoo.operation import yahoo_operation as yahoo_operation
 
-def yahoo_operation(operation: Callable[_P, _R]) -> Callable[_P, _R]:
-    """Keep Yahoo's process-global session from changing during an operation.
-
-    yfinance's YfData singleton replaces its session whenever a Ticker/Market is
-    created. Protect the complete lazy fetch, not just object construction.
-    Nested repository calls use the same reentrant gate. This intentionally
-    serializes Yahoo operations; independent WSJ/SEC/FRED work remains parallel.
-    """
-    boundary = provider_operation(operation)
-
-    @wraps(operation)
-    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
-        from yfinance.exceptions import YFDataException, YFInvalidPeriodError, YFRateLimitError, YFTickerMissingError
-
-        owner = args[0] if args else None
-        runtime = owner._runtime if isinstance(owner, ProviderAdapter) else None
-        timeout = runtime.execution.timeout if runtime is not None else 30.0
-        if not _YAHOO_OPERATION_LOCK.acquire(timeout=timeout):
-            raise ProviderUnavailableError("Yahoo provider capacity is busy; retry later")
-        try:
-            return boundary(*args, **kwargs)
-        except YFTickerMissingError as exc:
-            raise DataUnavailableError(f"{operation.__qualname__}: {exc.rationale}") from exc
-        except YFInvalidPeriodError as exc:
-            raise ValueError(str(exc)) from exc
-        except YFDataException as exc:
-            raise ProviderContractError(f"{operation.__qualname__}: malformed Yahoo response: {exc}") from exc
-        except YFRateLimitError as exc:
-            raise ProviderUnavailableError(f"{operation.__qualname__}: upstream request failed: {exc}") from exc
-        finally:
-            _YAHOO_OPERATION_LOCK.release()
-
-    return wrapped
+__all__ = [
+    "ProviderAdapter",
+    "dataframe_records",
+    "decode_model",
+    "provider_model",
+    "provider_operation",
+    "require_dataframe",
+    "require_mapping",
+    "validate_provider_resources",
+    "yahoo_operation",
+]
 
 
 def provider_operation(operation: Callable[_P, _R]) -> Callable[_P, _R]:
@@ -69,7 +48,11 @@ def provider_operation(operation: Callable[_P, _R]) -> Callable[_P, _R]:
 
     Domain errors retain their classification; user-argument ValueError remains
     visible. Unexpected programming exceptions are not converted to empty data.
+    Coroutines and generators are refused: they do their I/O after this wrapper
+    has returned, so their failures would escape translation.
     """
+    if iscoroutinefunction(operation) or isgeneratorfunction(operation) or isasyncgenfunction(operation):
+        raise TypeError(f"{operation.__qualname__}: a provider operation must be a plain function")
 
     @wraps(operation)
     def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> _R:
@@ -100,7 +83,7 @@ class ProviderAdapter:
     Direct Python adapters use the documented process-wide fallback session.
     """
 
-    def __init__(self, session: Session | None = None, *, runtime: ProviderRuntime | None = None):
+    def __init__(self, session: "Session | None" = None, *, runtime: ProviderRuntime | None = None):
         self._session = session
         self._runtime = runtime
 
@@ -115,7 +98,7 @@ _Adapter = TypeVar("_Adapter")
 
 
 def validate_provider_resources(
-    adapter: _Adapter, *, runtime: ProviderRuntime | None = None, session: Session | None = None
+    adapter: _Adapter, *, runtime: ProviderRuntime | None = None, session: "Session | None" = None
 ) -> _Adapter:
     """Reject conflicting resources without mutating an injected dependency.
 
@@ -199,3 +182,14 @@ def decode_model(model: type[_Model], value: Any, source: str) -> _Model:
         return model.model_validate(value)
     except ValidationError as exc:
         raise ProviderContractError(f"{source}: malformed upstream data: {exc}") from exc
+
+
+# The Yahoo operation guard moved with the Yahoo provider.
+if not TYPE_CHECKING:  # Type checkers would otherwise accept any name from this module.
+    __getattr__ = moved_attributes(
+        __name__,
+        {
+            "yahoo_operation": "openmarkets.providers.yahoo.operation",
+            "_YAHOO_OPERATION_LOCK": "openmarkets.providers.yahoo.operation",
+        },
+    )

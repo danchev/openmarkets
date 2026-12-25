@@ -8,7 +8,8 @@ from typing import Any, cast
 from unittest.mock import MagicMock
 
 from openmarkets.core.cache import get_global_cache
-from openmarkets.services.stock import StockService
+from openmarkets.providers.yahoo.services.stock import StockService
+from tests.stubs import fast_info
 
 
 def test_different_service_instances_have_separate_cache_entries():
@@ -23,7 +24,7 @@ def test_different_service_instances_have_separate_cache_entries():
 
     # Create mock repository that tracks calls
     mock_repo = MagicMock()
-    mock_repo.get_fast_info.return_value = {"symbol": "AAPL", "price": 100.0}
+    mock_repo.get_fast_info.return_value = fast_info(100)
 
     # Create two different service instances with different sessions
     session_A = MagicMock()
@@ -34,13 +35,13 @@ def test_different_service_instances_have_separate_cache_entries():
 
     # s1 calls get_fast_info("AAPL")
     result1 = s1.get_fast_info("AAPL")
-    assert result1 == {"symbol": "AAPL", "price": 100.0}
+    assert result1 == fast_info(100)
     assert mock_repo.get_fast_info.call_count == 1
 
     # s2 calls get_fast_info("AAPL")
     # Should NOT hit cache because it's a different service instance
     result2 = s2.get_fast_info("AAPL")
-    assert result2 == {"symbol": "AAPL", "price": 100.0}
+    assert result2 == fast_info(100)
 
     # Repository should be called twice (not reused from cache)
     assert mock_repo.get_fast_info.call_count == 2
@@ -59,7 +60,7 @@ def test_same_service_instance_uses_cache():
 
     # Create mock repository
     mock_repo = MagicMock()
-    mock_repo.get_fast_info.return_value = {"symbol": "AAPL", "price": 100.0}
+    mock_repo.get_fast_info.return_value = fast_info(100)
 
     # Create a single service instance
     service = StockService(repository=mock_repo)
@@ -106,25 +107,25 @@ def test_cache_distinguishes_different_tickers():
     # Create mock repository
     mock_repo = MagicMock()
     mock_repo.get_fast_info.side_effect = [
-        {"symbol": "AAPL", "price": 100.0},
-        {"symbol": "MSFT", "price": 200.0},
+        fast_info(100.0),
+        fast_info(200.0),
     ]
 
     # Create a single service instance
     service = StockService(repository=mock_repo)
 
     # Call for different tickers
-    result1 = cast(dict[str, Any], service.get_fast_info("AAPL"))
-    result2 = cast(dict[str, Any], service.get_fast_info("MSFT"))
-    result1_cached = cast(dict[str, Any], service.get_fast_info("AAPL"))
+    result1 = service.get_fast_info("AAPL")
+    result2 = service.get_fast_info("MSFT")
+    result1_cached = service.get_fast_info("AAPL")
 
     # Repository should be called twice (not three times)
     assert mock_repo.get_fast_info.call_count == 2
 
     # Verify results
-    assert result1["symbol"] == "AAPL"
-    assert result2["symbol"] == "MSFT"
-    assert result1_cached["symbol"] == "AAPL"
+    assert result1.last_price == 100.0
+    assert result2.last_price == 200.0
+    assert result1_cached.last_price == 100.0
     assert result1 == result1_cached
 
     # Clean up

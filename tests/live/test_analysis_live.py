@@ -3,6 +3,7 @@
 This service had zero coverage at the service layer before this file.
 """
 
+from openmarkets.providers.yahoo.services.analysis import AnalysisService
 from openmarkets.schemas.analysis import (
     AnalystPriceTargets,
     AnalystRecommendation,
@@ -13,7 +14,6 @@ from openmarkets.schemas.analysis import (
     GrowthEstimates,
     RevenueEstimate,
 )
-from openmarkets.services.analysis import AnalysisService
 from tests.live.conftest import STABLE_TICKER
 
 

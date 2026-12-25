@@ -121,8 +121,8 @@ Construct adapter instances and configure sessions on their constructors:
 
 ```python
 from curl_cffi.requests import Session
-from openmarkets.repositories.stock import YFinanceStockRepository
-from openmarkets.services.stock import StockService
+from openmarkets.providers.yahoo.repositories.stock import YFinanceStockRepository
+from openmarkets.providers.yahoo.services.stock import StockService
 
 # The caller owns and closes an explicitly injected transport.
 with Session(impersonate="chrome", timeout=5) as transport:
@@ -132,14 +132,14 @@ with Session(impersonate="chrome", timeout=5) as transport:
 ```
 
 Service repositories are fixed at construction and exposed through read-only
-`repository` and (where applicable) `wsj_repository` properties. To substitute a
+`repository` properties (`history_repository` on `PriceHistoryService`). To substitute a
 repository, construct a new service. It gets a new cache identity without clearing
 other services' entries. Service-level `bind_runtime` and `bind_session` methods
 are replaced by constructor arguments:
 
 ```python
 from openmarkets.core.runtime import ProviderRuntime
-from openmarkets.services.stock import StockService
+from openmarkets.providers.yahoo.services.stock import StockService
 
 runtime = ProviderRuntime(timeout=5)
 try:
@@ -185,7 +185,7 @@ under transport timeouts.
 
 `get_history(ticker, period="1y", interval="1d", source=None,
 extended_hours=False, adjusted=False)` handles daily and intraday prices.
-`source` can be `yahoo` or `wsj` when enabled by `--providers`; otherwise the
+`source` can be `yahoo`, `wsj`, or an installed [plugin](plugins.md) source when enabled by `--providers`; otherwise the
 preferred enabled source is selected (Yahoo for prices/indicators, WSJ for index
 snapshots). Unsupported options and disabled sources fail without fallback.
 

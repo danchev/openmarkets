@@ -3,6 +3,7 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
+from openmarkets.providers.yahoo.services.options import OptionsService
 from openmarkets.schemas.options import (
     CallOption,
     OptionContractChain,
@@ -13,7 +14,6 @@ from openmarkets.schemas.options import (
     PriceRange,
     PutOption,
 )
-from openmarkets.services.options import OptionsService
 
 
 @pytest.fixture

@@ -39,7 +39,7 @@ class TechnicalAnalysisService(ServiceAdapter):
     def __init__(
         self,
         repository: TechnicalIndicatorRepository | None = None,
-        session: Session | None = None,
+        session: "Session | None" = None,
         *,
         runtime: ProviderRuntime | None = None,
     ):

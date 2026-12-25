@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
-from openmarkets.repositories.options import YFinanceOptionsRepository
+from openmarkets.providers.yahoo.repositories.options import YFinanceOptionsRepository
 from openmarkets.schemas.options import OptionExpirationDate
 
 
@@ -13,7 +13,7 @@ def test_get_option_expiration_dates(monkeypatch):
     repo = YFinanceOptionsRepository()
 
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker",
         lambda t, session=None: SimpleNamespace(options=["2020-01-01", "2020-02-01"]),
     )
 
@@ -56,7 +56,7 @@ def test_get_option_chain_and_call_put_options(monkeypatch):
             self.underlying = {"symbol": "A"}
 
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker",
         lambda t, session=None: SimpleNamespace(option_chain=lambda date=None: FakeOptionChain(calls, puts)),
     )
 
@@ -98,7 +98,9 @@ def test_get_options_volume_analysis_and_helpers(monkeypatch):
         def option_chain(self, exp):
             return FakeOptionChain()
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf.Ticker", lambda t, session=None: FakeStock())
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker", lambda t, session=None: FakeStock()
+    )
 
     analysis = repo.get_options_volume_analysis("A")
     assert analysis.total_call_volume == 15
@@ -116,7 +118,9 @@ def test_get_options_by_moneyness_errors_and_success(monkeypatch):
     repo = YFinanceOptionsRepository()
 
     # missing price
-    monkeypatch.setattr("openmarkets.repositories.options.yf.Ticker", lambda t, session=None: SimpleNamespace(info={}))
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker", lambda t, session=None: SimpleNamespace(info={})
+    )
     with pytest.raises(DataUnavailableError):
         repo.get_options_by_moneyness("A")
 
@@ -131,7 +135,9 @@ def test_get_options_by_moneyness_errors_and_success(monkeypatch):
             puts = pd.DataFrame([{"strike": 105, "impliedVolatility": 0.2}])
             return SimpleNamespace(calls=calls, puts=puts)
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf.Ticker", lambda t, session=None: FakeStock())
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker", lambda t, session=None: FakeStock()
+    )
 
     res = repo.get_options_by_moneyness("A", moneyness_range=0.1)
     assert res.calls and res.puts
@@ -142,7 +148,7 @@ def test_get_options_skew_various_cases(monkeypatch):
 
     # chain None
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker",
         lambda t, session=None: SimpleNamespace(option_chain=lambda expiry: None),
     )
     with pytest.raises(DataUnavailableError):
@@ -156,14 +162,16 @@ def test_get_options_skew_various_cases(monkeypatch):
         def option_chain(self, exp):
             return SimpleNamespace(calls=pd.DataFrame(), puts=pd.DataFrame())
 
-    monkeypatch.setattr("openmarkets.repositories.options.yf.Ticker", lambda t, session=None: FakeStockEmpty())
+    monkeypatch.setattr(
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker", lambda t, session=None: FakeStockEmpty()
+    )
     with pytest.raises(DataUnavailableError):
         repo.get_options_skew("A")
 
     # missing columns
     calls = pd.DataFrame([{"volume": 1}])
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker",
         lambda t, session=None: SimpleNamespace(
             option_chain=lambda exp: SimpleNamespace(calls=calls, puts=pd.DataFrame())
         ),
@@ -176,7 +184,7 @@ def test_get_options_skew_various_cases(monkeypatch):
     calls = pd.DataFrame([{"strike": 10, "impliedVolatility": 0.1}])
     puts = pd.DataFrame([{"strike": 9, "impliedVolatility": 0.2}])
     monkeypatch.setattr(
-        "openmarkets.repositories.options.yf.Ticker",
+        "openmarkets.providers.yahoo.repositories.options.yf.Ticker",
         lambda t, session=None: SimpleNamespace(
             options=["d"], option_chain=lambda exp: SimpleNamespace(calls=calls, puts=puts)
         ),

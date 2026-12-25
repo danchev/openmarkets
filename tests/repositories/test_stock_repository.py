@@ -28,7 +28,7 @@ def test_get_fast_info_returns_model(stock_repository, stock_ticker, patch_yf, s
         def __init__(self, ticker: str, session=None):
             self.fast_info = stock_fast_info_payload
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_fast_info(stock_ticker)
     assert isinstance(result, StockFastInfo)
@@ -40,7 +40,7 @@ def test_get_info_returns_model(stock_repository, stock_ticker, patch_yf):
         def __init__(self, ticker: str, session=None):
             self.info = {"currency": "USD", "marketCap": 2_000_000_000}
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_info(stock_ticker)
     assert isinstance(result, StockInfo)
@@ -52,7 +52,7 @@ def test_get_curated_info_returns_model(stock_repository, stock_ticker, patch_yf
         def __init__(self, ticker: str, session=None):
             self.info = {"symbol": "AAPL", "shortName": "Apple Inc.", "currentPrice": 150.0}
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_curated_info(stock_ticker)
     assert isinstance(result, StockInfo_v2)
@@ -66,7 +66,7 @@ def test_get_fast_info_raises_invalid_symbol_error(stock_repository, patch_yf):
         def __init__(self, ticker: str, session=None):
             self.fast_info = {}
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     with pytest.raises(DataUnavailableError):
         stock_repository.get_fast_info("INVALID")
@@ -95,7 +95,7 @@ def test_get_history_returns_models(stock_repository, stock_ticker, patch_yf, oh
         def history(self, period="1y", interval="1d", **kwargs) -> pd.DataFrame:
             return dataframe
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_history(stock_ticker)
     assert isinstance(result, list)
@@ -126,7 +126,7 @@ def test_get_history_with_datetime_column_intraday(stock_repository, stock_ticke
         def history(self, period="1d", interval="1m", **kwargs) -> pd.DataFrame:
             return dataframe
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_history(stock_ticker, period="1d", interval="1m")
     assert isinstance(result, list)
@@ -141,7 +141,7 @@ def test_get_dividends_returns_models(stock_repository, stock_ticker, patch_yf):
         def __init__(self, ticker: str, session=None):
             self.dividends = pd.Series([0.5], index=pd.DatetimeIndex(["2023-01-01"]))
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_dividends(stock_ticker)
     assert isinstance(result, list)
@@ -153,7 +153,7 @@ def test_get_splits_returns_models(stock_repository, stock_ticker, patch_yf):
         def __init__(self, ticker: str, session=None):
             self.splits = pd.Series([2], index=pd.DatetimeIndex(["2023-01-01"]))
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_splits(stock_ticker)
     assert isinstance(result, list)
@@ -220,7 +220,7 @@ def test_get_news_returns_models(stock_repository, stock_ticker, patch_yf):
         def __init__(self, ticker: str, session=None):
             self.news = [{"id": "news1", "content": {"title": "News Title", "link": "http://example.com"}}]
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_news(stock_ticker)
     assert isinstance(result, list)
@@ -242,7 +242,7 @@ def test_get_corporate_actions_returns_models(stock_repository, stock_ticker, pa
         def __init__(self, ticker: str, session=None):
             self.actions = FakeActions()
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_corporate_actions(stock_ticker)
     assert isinstance(result, list)
@@ -272,7 +272,7 @@ def test_info_based_methods_return_typed_models(
         def __init__(self, ticker: str, session=None):
             self.info = info_payload
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     method = getattr(stock_repository, method_name)
     result = method(stock_ticker)
@@ -310,7 +310,7 @@ def test_get_valuation_history_transposes_periods_to_records(stock_repository, s
         def get_valuation_measures(self, freq="quarterly", periods=5):
             return df
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_valuation_history(stock_ticker)
 
@@ -335,7 +335,7 @@ def test_get_valuation_history_empty_for_unsupported_instrument(stock_repository
         def get_valuation_measures(self, freq="quarterly", periods=5):
             return pd.DataFrame()
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_valuation_history(stock_ticker)
 
@@ -358,7 +358,7 @@ def test_get_valuation_history_normalizes_nan_metrics_to_none(stock_repository, 
         def get_valuation_measures(self, freq="quarterly", periods=5):
             return df
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     result = stock_repository.get_valuation_history(stock_ticker)
 
@@ -379,7 +379,7 @@ def test_get_valuation_history_forwards_freq_and_periods(stock_repository, stock
             captured["periods"] = periods
             return pd.DataFrame()
 
-    patch_yf("openmarkets.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
+    patch_yf("openmarkets.providers.yahoo.repositories.stock", SimpleNamespace(Ticker=FakeTicker))
 
     stock_repository.get_valuation_history(stock_ticker, freq="yearly", periods=2)
 

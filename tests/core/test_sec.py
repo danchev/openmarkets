@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError, InvalidSymbolError, ProviderContractError
-from openmarkets.core.sec import (
+from openmarkets.providers.sec.client import (
     build_sec_doc_url,
     fetch_sec_company_facts,
     fetch_sec_concept,
@@ -20,7 +20,7 @@ from openmarkets.core.sec import (
 @pytest.fixture(autouse=True)
 def isolated_sec_catalog(monkeypatch):
     """Catalog cache contents must not make lookup tests depend on worker order."""
-    monkeypatch.setattr("openmarkets.core.sec._CIK_CACHE", None)
+    monkeypatch.setattr("openmarkets.providers.sec.client._CIK_CACHE", None)
 
 
 def test_build_sec_doc_url():
@@ -170,7 +170,7 @@ def test_malformed_catalog_does_not_publish_a_partial_cache(bad_entry):
 @pytest.fixture
 def catalog_clock(monkeypatch):
     now = [0.0]
-    monkeypatch.setattr("openmarkets.core.sec.time.monotonic", lambda: now[0])
+    monkeypatch.setattr("openmarkets.providers.sec.client.time.monotonic", lambda: now[0])
     return now
 
 

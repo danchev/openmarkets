@@ -6,15 +6,15 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from openmarkets.repositories.analysis import YFinanceAnalysisRepository
-from openmarkets.repositories.crypto import YFinanceCryptoRepository
-from openmarkets.repositories.financials import YFinanceFinancialsRepository
-from openmarkets.repositories.funds import YFinanceFundsRepository
-from openmarkets.repositories.holdings import YFinanceHoldingsRepository
-from openmarkets.repositories.markets import YFinanceMarketsRepository
-from openmarkets.repositories.options import YFinanceOptionsRepository
-from openmarkets.repositories.sector_industry import YFinanceSectorIndustryRepository
-from openmarkets.repositories.stock import YFinanceStockRepository
+from openmarkets.providers.yahoo.repositories.analysis import YFinanceAnalysisRepository
+from openmarkets.providers.yahoo.repositories.crypto import YFinanceCryptoRepository
+from openmarkets.providers.yahoo.repositories.financials import YFinanceFinancialsRepository
+from openmarkets.providers.yahoo.repositories.funds import YFinanceFundsRepository
+from openmarkets.providers.yahoo.repositories.holdings import YFinanceHoldingsRepository
+from openmarkets.providers.yahoo.repositories.markets import YFinanceMarketsRepository
+from openmarkets.providers.yahoo.repositories.options import YFinanceOptionsRepository
+from openmarkets.providers.yahoo.repositories.sector_industry import YFinanceSectorIndustryRepository
+from openmarkets.providers.yahoo.repositories.stock import YFinanceStockRepository
 from openmarkets.repositories.technical_analysis import YFinanceTechnicalAnalysisRepository
 
 

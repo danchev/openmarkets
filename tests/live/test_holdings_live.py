@@ -3,6 +3,7 @@
 This service had zero coverage at the service layer before this file.
 """
 
+from openmarkets.providers.yahoo.services.holdings import HoldingsService
 from openmarkets.schemas.holdings import (
     FullHoldings,
     InsiderPurchase,
@@ -11,7 +12,6 @@ from openmarkets.schemas.holdings import (
     StockMajorHolders,
     StockMutualFundHoldings,
 )
-from openmarkets.services.holdings import HoldingsService
 from tests.live.conftest import STABLE_TICKER, tolerate_network_errors
 
 

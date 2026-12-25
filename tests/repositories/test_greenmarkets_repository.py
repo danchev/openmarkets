@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError, ProviderUnavailableError
-from openmarkets.repositories.greenmarkets import FERTILIZER_URL, GreenMarketsRepository
+from openmarkets.providers.greenmarkets.repository import FERTILIZER_URL, GreenMarketsRepository
 
 
 @pytest.fixture

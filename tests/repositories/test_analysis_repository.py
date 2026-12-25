@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from openmarkets.core.exceptions import DataUnavailableError, ProviderContractError
-from openmarkets.repositories.analysis import YFinanceAnalysisRepository
+from openmarkets.providers.yahoo.repositories.analysis import YFinanceAnalysisRepository
 
 
 class DummyEmpty:
@@ -33,7 +33,7 @@ class TestYFinanceAnalysisRepository:
                 self.eps_trend = None
                 self.analyst_price_targets = None
 
-        monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("openmarkets.providers.yahoo.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         assert self.repo.get_analyst_recommendations("AAPL") == []
         assert self.repo.get_recommendation_changes("AAPL") == []
         assert self.repo.get_revenue_estimates("AAPL") == []
@@ -51,7 +51,7 @@ class TestYFinanceAnalysisRepository:
             def __init__(self, t, session=None):
                 self.recommendations_summary = df
 
-        monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("openmarkets.providers.yahoo.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         res = self.repo.get_analyst_recommendations("AAPL")
         assert len(res) == 1
         assert res[0].period == "1m"
@@ -63,7 +63,7 @@ class TestYFinanceAnalysisRepository:
             def __init__(self, t, session=None):
                 self.analyst_price_targets = {"current": 1.0, "high": 2.0, "low": 0.5, "mean": 1.2, "median": 1.0}
 
-        monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("openmarkets.providers.yahoo.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         pt = self.repo.get_price_targets("AAPL")
         assert pt.current == 1.0
 
@@ -86,7 +86,7 @@ class TestYFinanceAnalysisRepository:
                 self.eps_trend = pd.DataFrame()
                 self.analyst_price_targets = "not a dict"
 
-        monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("openmarkets.providers.yahoo.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         assert self.repo.get_analyst_recommendations("AAPL") == []
         assert self.repo.get_recommendation_changes("AAPL") == []
         assert self.repo.get_revenue_estimates("AAPL") == []
@@ -113,7 +113,7 @@ class TestYFinanceAnalysisRepository:
                 self.growth_estimates = df_growth
                 self.eps_trend = df_eps
 
-        monkeypatch.setattr("openmarkets.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
+        monkeypatch.setattr("openmarkets.providers.yahoo.repositories.analysis.yf", type("Y", (), {"Ticker": T}))
         assert len(self.repo.get_recommendation_changes("AAPL")) == 1
         assert len(self.repo.get_revenue_estimates("AAPL")) == 1
         assert len(self.repo.get_earnings_estimates("AAPL")) == 1
