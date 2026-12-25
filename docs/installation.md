@@ -126,6 +126,15 @@ does not execute all imports or test binary compatibility, credentials, network
 access, or upstream service health. Schema export and the health endpoint are
 therefore not provider readiness checks.
 
+## Optional AssetFeed tools
+
+Set `ASSETFEED_API_KEY` in the server's environment to add `get_asset_mentions` and
+`get_asset_sentiment`: daily post counts and a 0 to 100 sentiment series from
+[AssetFeed](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=openmarkets). They use the `assetfeed` module
+and provider name. Without a key they are not published and nothing else changes.
+The `days` argument is 7 by default; 14, 30, 90, 180 or 365 work when your key covers them.
+Days are UTC and can arrive late; a null value means no reading, not zero.
+
 ## Packaging and migration
 
 A plain `pip install openmarkets` includes every provider's dependencies.

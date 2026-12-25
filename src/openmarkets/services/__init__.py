@@ -6,6 +6,7 @@ from openmarkets.core.profiles import MODULES, load_service
 
 if TYPE_CHECKING:
     from openmarkets.services.analysis import AnalysisService
+    from openmarkets.services.assetfeed import AssetFeedService
     from openmarkets.services.commodities import CommoditiesService
     from openmarkets.services.crypto import CryptoService
     from openmarkets.services.financials import FinancialsService
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "AnalysisService",
+    "AssetFeedService",
     "CommoditiesService",
     "CryptoService",
     "FinancialsService",

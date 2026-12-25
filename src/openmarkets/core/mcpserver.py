@@ -24,6 +24,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 from openmarkets import __version__
+from openmarkets.core.assetfeed import API_KEY_ENV, assetfeed_api_key
 from openmarkets.core.cache import _GLOBAL_CACHE
 from openmarkets.core.config import Settings, get_settings, parse_request_state_keys
 from openmarkets.core.dependencies import MissingProviderDependencyError, require_providers
@@ -224,6 +225,11 @@ def _register_all_services(
     to enabled providers in preference order.
     """
     selections = select_surface(profile, modules, providers)
+    if not assetfeed_api_key():
+        # AssetFeed is opt-in: without the user's own key its tools are not published.
+        selections = tuple(selection for selection in selections if selection.name != "assetfeed")
+        if not selections:
+            raise ValueError(f"Set {API_KEY_ENV} to use the AssetFeed tools")
     required = {provider for selection in selections for provider in selection.providers}
     require_providers(required)
     try:

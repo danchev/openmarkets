@@ -38,6 +38,8 @@ def expected_tool_providers() -> dict[str, set[str]]:
         assert names, f"Provider {provider} has no tools in the contract"
         for name in names:
             expected.setdefault(name, set()).add(provider)
+    # Opt-in tools are outside the fixture, which lists the default catalog.
+    expected.update({name: {"assetfeed"} for name in ("get_asset_mentions", "get_asset_sentiment")})
     return expected
 
 
@@ -78,6 +80,8 @@ def run(command: list[str], *, cwd: Path, timeout: int = 240, check: bool = True
         for key, value in os.environ.items()
         if not key.startswith(("OPENMARKETS_", "PYTHON", "UV_PROJECT_")) and key != "VIRTUAL_ENV"
     }
+    # AssetFeed tools are opt-in; a placeholder publishes them so they are checked too.
+    environment["ASSETFEED_API_KEY"] = "install-check-placeholder"
     result = subprocess.run(command, cwd=cwd, env=environment, capture_output=True, text=True, timeout=timeout)
     if check and result.returncode:
         raise RuntimeError(f"Command failed: {command!r}\n{result.stdout}\n{result.stderr}")
@@ -165,6 +169,15 @@ def provider_probe(provider: str) -> None:
                 payload = {"name": "Apple Inc.", "sic": "3571"}
             elif url == "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DFF":
                 return SimpleNamespace(status_code=200, text="observation_date,DFF\n2024-01-01,5.33\n")
+            elif url == "https://api.assetfeed.com/api/v2/get_chart_data":
+                payload = {
+                    "data": {
+                        "asset": {"name": "Apple Inc."},
+                        "kind": "mentions",
+                        "unit": "mentions per day",
+                        "series": [{"date": "2024-01-01", "value": 5}],
+                    }
+                }
             elif url.startswith("https://fertilizerpricing.com/"):
                 payload = [{"data": [[1704067200000, 512.75]]}]
             else:
@@ -180,6 +193,7 @@ def provider_probe(provider: str) -> None:
         "sec": ("get_sec_company_profile", {"ticker": "320193"}, "cik", "0000320193"),
         "fred": ("get_macroeconomic_series", {"series_id": "DFF"}, "latest_value", 5.33),
         "greenmarkets": ("get_fertilizer_price_index", {}, "latest_price", 512.75),
+        "assetfeed": ("get_asset_mentions", {"identifier": "AAPL", "asset_class": "stock"}, "latest_value", 5),
     }
     transport = FixtureTransport()
     yahoo_patch = (
@@ -299,7 +313,7 @@ def main() -> None:
     wheel = args.wheel.resolve(strict=True)
     tools = wheel_tools(wheel)
     ownership = expected_tool_providers()
-    assert sum(map(len, tools.values())) == 125
+    assert sum(map(len, tools.values())) == 127
     results = []
     with tempfile.TemporaryDirectory(prefix="openmarkets-install-") as temporary:
         root = Path(temporary)

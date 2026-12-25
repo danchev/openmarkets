@@ -23,6 +23,7 @@ class ModuleSpec:
 MODULES: Mapping[str, ModuleSpec] = MappingProxyType(
     {
         "analysis": ModuleSpec("AnalysisService", "yahoo"),
+        "assetfeed": ModuleSpec("AssetFeedService", "assetfeed"),
         "commodities": ModuleSpec("CommoditiesService", "wsj"),
         "crypto": ModuleSpec("CryptoService", "yahoo"),
         "financials": ModuleSpec("FinancialsService", "yahoo"),

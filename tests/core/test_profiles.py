@@ -46,7 +46,8 @@ def test_workflow_tool_sets_match_independent_contract(profile):
 
 
 @pytest.mark.parametrize("module", list(MODULES))
-def test_module_profiles_publish_complete_specialist_surfaces(module):
+def test_module_profiles_publish_complete_specialist_surfaces(module, monkeypatch):
+    monkeypatch.setenv("ASSETFEED_API_KEY", "test-key-not-real")  # opt-in module
     assert {tool["name"] for tool in schema_for(module)} == set(load_service(module)().tool_names())
 
 

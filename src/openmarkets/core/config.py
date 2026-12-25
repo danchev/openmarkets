@@ -119,7 +119,7 @@ class Settings(BaseSettings):
 
     modules: str = Field("", description="Comma-separated modules to expose, overriding the profile's module list.")
     providers: str = Field(
-        "all", description="Providers to expose: all, or comma-separated yahoo,wsj,sec,fred,greenmarkets."
+        "all", description="Providers to expose: all, or comma-separated yahoo,wsj,sec,fred,greenmarkets,assetfeed."
     )
 
     @model_validator(mode="after")

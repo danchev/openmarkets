@@ -22,6 +22,7 @@ Open Markets aggregates financial telemetry across institutional-grade data prov
 - **Yahoo Finance Engine**: Complete fundamental statements, real-time quotes, options chains, analyst consensus, institutional ownership, ETF compositions, and screener queries.
 - **Quantitative Portfolio & Backtesting Engine**: Vectorized multi-asset Sharpe/Sortino ratios, Value-at-Risk (VaR/CVaR), correlation matrices, equal-risk-contribution allocation, constrained Markowitz Minimum Variance optimization, and SMA/RSI strategy backtesting.
 - **Green Markets (Bloomberg / Dow Jones)**: Weekly North American fertilizer price index benchmark.
+- **AssetFeed** (optional, needs your own key): Daily post counts and sentiment for stocks, ETFs, crypto, forex and commodities.
 
 
 All network requests use modern **Chrome TLS/JA3-impersonation** (`curl_cffi`), automatic session pooling, thread-safe asynchronous concurrency, and configurable in-memory **TTL caching**.
@@ -296,6 +297,14 @@ Open Markets publishes **125 strictly-typed, Pydantic-validated tools** across *
 - `backtest_trend_following_strategy(ticker, fast_window, slow_window, period, initial_capital)`: Moving-average trend backtest. Targets long whenever the fast average exceeds the slow average, including on the first eligible observation, and executes at the next close.
 - `backtest_mean_reversion_strategy(ticker, rsi_window, oversold_threshold, overbought_threshold, period, initial_capital)`: RSI Mean-Reversion strategy backtester with closed trades and performance breakdown.
 - `calculate_factor_exposures(ticker, period)`: Multi-factor linear regression estimating systematic market loadings (SPY, QQQ, IWM, TLT, GLD) and Jensen's Alpha.
+
+### 18. AssetFeed Posts & Sentiment (`AssetFeedService` — 2 tools)
+
+These two tools are published only when `ASSETFEED_API_KEY` is set, so they are not part of the 125 above.
+Without a key nothing changes. See the [AssetFeed API reference](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=openmarkets).
+
+- `get_asset_mentions(identifier, asset_class, days)`: Daily number of posts mentioning the asset.
+- `get_asset_sentiment(identifier, asset_class, days)`: Daily sentiment of those posts, from 0 (very bearish) to 100 (very bullish).
 
 
 
